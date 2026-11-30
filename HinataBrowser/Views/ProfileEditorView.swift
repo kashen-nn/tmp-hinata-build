@@ -1,0 +1,195 @@
+import SwiftUI
+
+/// 环境编辑器。比 v1 多：
+///  - 指纹检测按钮（在环境内直接跑检测页）
+///  - 随机化按钮（一键生成一套自洽的指纹）
+///  - 属性硬化开关（默认开）
+///  - 标签
+struct ProfileEditorView: View {
+    @State var profile: BrowserProfile
+    var onSave: (BrowserProfile) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var proxyLine = ""
+    @State private var tagInput = ""
+    @State private var showAdvanced = false
+
+    private let languages = [
+        "ja-JP", "en-US", "en-GB", "ko-KR", "zh-CN", "zh-TW",
+        "de-DE", "fr-FR", "es-ES", "es-MX", "pt-BR", "it-IT",
+        "nl-NL", "ru-RU", "th-TH", "vi-VN", "id-ID", "tr-TR"
+    ]
+
+    private let timezones = [
+        "Asia/Tokyo", "Asia/Seoul", "Asia/Shanghai", "Asia/Taipei",
+        "Asia/Singapore", "Asia/Bangkok", "Asia/Jakarta", "Asia/Ho_Chi_Minh",
+        "America/New_York", "America/Chicago", "America/Los_Angeles",
+        "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin",
+        "Europe/Madrid", "Europe/Moscow", "Australia/Sydney", "Asia/Dubai"
+    ]
+
+    var body: some View {
+        Form {
+            Section("基本") {
+                TextField("环境名称", text: $profile.name)
+                TextField("分组", text: $profile.group)
+                TextField("启动页", text: $profile.startURL)
+                    .keyboardType(.URL)
+                    .autocapitalization(.none)
+                TextField("备注", text: $profile.notes, axis: .vertical)
+                    .lineLimit(2...4)
+            }
+
+            Section {
+                Picker("机型", selection: $profile.presetID) {
+                    ForEach(DevicePreset.all) { p in
+                        Text(p.name).tag(p.id)
+                    }
+                }
+                .onChange(of: profile.presetID) { _, newID in
+                    profile.applyPreset(DevicePreset.named(newID))
+                }
+                TextField("User-Agent", text: $profile.userAgent, axis: .vertical)
+                    .font(.caption.monospaced())
+                    .lineLimit(2...4)
+                Button {
+                    randomize()
+                } label: {
+                    Label("随机生成一套自洽指纹", systemImage: "dice")
+                }
+            } header: {
+                Text("机型与 UA")
+            } footer: {
+                Text("所有预设统一 iOS 18 / Safari 18 的 UA。UA 里的系统版本必须与真实 WebKit 引擎一致——写 iOS 16 而引擎是 18 本身就是破绽。")
+                    .font(.caption2)
+            }
+
+            Section {
+                Picker("备用语言", selection: $profile.language) {
+                    ForEach(languages, id: \.self) { Text($0).tag($0) }
+                }
+                Picker("备用时区", selection: $profile.timezoneID) {
+                    ForEach(timezones, id: \.self) { Text($0).tag($0) }
+                }
+            } header: {
+                Text("备用语言 / 时区")
+            } footer: {
+                Text("正常情况下打开环境会按出口 IP 自动对齐，这两项只在定位失败时兜底。")
+                    .font(.caption2)
+            }
+
+            Section {
+                Toggle("硬化属性描述符", isOn: $profile.hardenDescriptors)
+                Picker("WebRTC", selection: $profile.webrtcMode) {
+                    Text("按 IP 替换").tag("altered")
+                    Text("彻底禁用").tag("disabled")
+                    Text("不处理").tag("real")
+                }
+            } header: {
+                Text("指纹")
+            } footer: {
+                Text("硬化描述符：让被覆写的属性在 Object.getOwnPropertyDescriptor 与 Function.prototype.toString 下与原生一致，降低被识别概率。WebRTC「按 IP 替换」保持功能可用但地址全部改写为出口 IP，拿不到出口时自动降级为禁用。")
+                    .font(.caption2)
+            }
+
+            if !profile.consistencyIssues.isEmpty {
+                Section("自洽性检查") {
+                    ForEach(profile.consistencyIssues, id: \.self) { issue in
+                        Label(issue, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+
+            Section {
+                Picker("类型", selection: $profile.proxyType) {
+                    ForEach(ProxyType.allCases) { Text($0.rawValue).tag($0) }
+                }
+                if profile.proxyType != .none {
+                    TextField("主机", text: $profile.proxyHost)
+                        .autocapitalization(.none)
+                    TextField("端口", value: $profile.proxyPort, format: .number)
+                        .keyboardType(.numberPad)
+                    TextField("账号（可空）", text: $profile.proxyUser)
+                        .autocapitalization(.none)
+                    SecureField("密码（可空）", text: $profile.proxyPass)
+                }
+                HStack {
+                    TextField("粘贴一行代理快速填入", text: $proxyLine)
+                        .autocapitalization(.none)
+                    Button("填入") {
+                        if profile.parseProxyLine(proxyLine) { proxyLine = "" }
+                    }
+                    .disabled(proxyLine.isEmpty)
+                }
+            } header: {
+                Text("代理")
+            } footer: {
+                Text("支持 socks5://账号:密码@主机:端口、http://主机:端口、主机:端口、主机:端口:账号:密码。代理失效时页面直接打不开，不会偷偷直连。")
+                    .font(.caption2)
+            }
+
+            Section("标签") {
+                ForEach(profile.tags, id: \.self) { tag in
+                    Text(tag)
+                }
+                .onDelete { idx in
+                    profile.tags.remove(atOffsets: idx)
+                }
+                HStack {
+                    TextField("添加标签", text: $tagInput)
+                    Button("添加") {
+                        let t = tagInput.trimmingCharacters(in: .whitespaces)
+                        if !t.isEmpty && !profile.tags.contains(t) {
+                            profile.tags.append(t)
+                        }
+                        tagInput = ""
+                    }
+                    .disabled(tagInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+
+            Section {
+                if !profile.lastExitIP.isEmpty {
+                    LabeledContent("上次出口", value: profile.exitSummary)
+                }
+                Toggle("收藏", isOn: $profile.isFavorite)
+                Toggle("归档", isOn: $profile.archived)
+            } header: {
+                Text("状态")
+            }
+        }
+        .navigationTitle(profile.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    onSave(profile)
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+            }
+        }
+    }
+
+    /// 一键生成一套自洽指纹：
+    /// 机型随机、语言与时区配对、屏幕参数跟随机型。
+    private func randomize() {
+        let preset = DevicePreset.all.randomElement()!
+        profile.applyPreset(preset)
+        let pairs: [(String, String)] = [
+            ("ja-JP", "Asia/Tokyo"), ("en-US", "America/New_York"),
+            ("en-GB", "Europe/London"), ("ko-KR", "Asia/Seoul"),
+            ("de-DE", "Europe/Berlin"), ("fr-FR", "Europe/Paris"),
+            ("es-ES", "Europe/Madrid"), ("th-TH", "Asia/Bangkok"),
+            ("vi-VN", "Asia/Ho_Chi_Minh"), ("id-ID", "Asia/Jakarta")
+        ]
+        let pick = pairs.randomElement()!
+        profile.language = pick.0
+        profile.timezoneID = pick.1
+    }
+}
