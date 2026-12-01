@@ -140,23 +140,33 @@ struct BrowserView: View {
     // MARK: - 主界面
 
     private func content(_ session: BrowserSession) -> some View {
-        VStack(spacing: 0) {
-            header(session)
+        ZStack {
+            // 网页铺满整屏，工具栏悬浮在上面（新版 Safari 的样子）
             if let tab = session.selectedTab {
-                if let err = tab.errorText {
+                WebViewContainer(webView: tab.webView)
+                    .id(tab.id)
+                    .ignoresSafeArea()
+            }
+
+            VStack(spacing: 8) {
+                floatingHeader(session)
+                if let tab = session.selectedTab, let err = tab.errorText {
                     errorBanner(err, session: session, tab: tab)
                 }
-                ZStack(alignment: .top) {
-                    WebViewContainer(webView: tab.webView)
-                        .id(tab.id)
+                Spacer()
+                if let tab = session.selectedTab {
                     if tab.isLoading && tab.estimatedProgress < 1 {
                         ProgressView(value: tab.estimatedProgress)
                             .progressViewStyle(.linear)
                             .tint(.accentColor)
+                            .padding(.horizontal, 6)
                     }
+                    floatingBottomBar(session, tab)
                 }
-                safariBottomBar(session, tab)
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
         }
         .sheet(isPresented: Binding(
             get: { session.showTabSwitcher },
@@ -167,7 +177,7 @@ struct BrowserView: View {
 
     // MARK: 头部
 
-    private func header(_ session: BrowserSession) -> some View {
+    private func floatingHeader(_ session: BrowserSession) -> some View {
         HStack(spacing: 8) {
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill").font(.title3)
@@ -207,10 +217,10 @@ struct BrowserView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.ultraThinMaterial)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
     }
-
-    // MARK: 地址栏
 
     private func errorBanner(_ text: String, session: BrowserSession, tab: TabSession) -> some View {
         HStack(spacing: 8) {
@@ -225,20 +235,39 @@ struct BrowserView: View {
             .font(.caption.weight(.semibold))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.orange.opacity(0.12))
+        .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: 底部
 
-    private func safariBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        VStack(spacing: 8) {
-            // 地址栏：Safari 式底部胶囊
-            HStack(spacing: 8) {
-                TextField("网址或搜索", text: Binding(
+    private func floatingBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
+        HStack(spacing: 10) {
+            // 后退：圆形玻璃按钮（长按 = 前进）
+            Button { tab.webView.goBack() } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
+            .disabled(!tab.canGoBack)
+            .opacity(tab.canGoBack ? 1 : 0.45)
+            .onLongPressGesture(minimumDuration: 0.4) {
+                if tab.canGoForward { tab.webView.goForward() }
+            }
+
+            // 地址栏：悬浮玻璃胶囊，居中显示
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                TextField("搜索或输入网站", text: Binding(
                     get: { tab.urlText },
                     set: { tab.urlText = $0 }
                 ))
                 .textFieldStyle(.plain)
+                .multilineTextAlignment(.center)
                 .autocapitalization(.none)
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
@@ -247,47 +276,42 @@ struct BrowserView: View {
 
                 if tab.isLoading {
                     Button { tab.webView.stopLoading() } label: {
-                        Image(systemName: "xmark")
+                        Image(systemName: "xmark").font(.footnote.weight(.semibold))
                     }
                 } else {
                     Button { session.load(tab.urlText, in: tab) } label: {
-                        Image(systemName: "arrow.clockwise")
+                        Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
                     }
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(Color.primary.opacity(0.06), in: Capsule())
-            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.5))
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
 
-            // 工具行：后退 / 前进 · 标签页 · 新建（同 Safari 底部工具栏）
-            HStack(spacing: 26) {
-                Button { tab.webView.goBack() } label: {
-                    Image(systemName: "chevron.backward")
-                }.disabled(!tab.canGoBack)
-
-                Button { tab.webView.goForward() } label: {
-                    Image(systemName: "chevron.forward")
-                }.disabled(!tab.canGoForward)
-
-                Spacer()
-
-                Button {
-                    session.showTabSwitcher = true
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "square.on.square")
-                        Text("\(session.tabs.count)").font(.caption2)
-                    }
-                }
-
-                Button { session.newTab(url: session.profile.startURL) } label: {
-                    Image(systemName: "plus.square")
+            // 标签页：圆形玻璃按钮 + 数量角标
+            Button {
+                session.showTabSwitcher = true
+            } label: {
+                Image(systemName: "square.on.square")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
+            .overlay(alignment: .topTrailing) {
+                if session.tabs.count > 1 {
+                    Text("\(session.tabs.count)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(Color.accentColor, in: Capsule())
+                        .offset(x: 2, y: -2)
                 }
             }
-            .padding(.horizontal, 10)
         }
-        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
-        .background(.ultraThinMaterial)
     }
 }
 
