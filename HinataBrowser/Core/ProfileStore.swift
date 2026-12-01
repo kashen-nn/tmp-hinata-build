@@ -180,6 +180,10 @@ final class ProfileStore: ObservableObject {
         profiles[idx].lastExitIP = geo.ip
         profiles[idx].lastExitCountry = geo.countryCode
         profiles[idx].lastExitCity = geo.city
+        // Octo 式：语言/时区是环境自带字段。出口对齐出的值直接写回环境，
+        // 之后每次打开都用环境自己的值，不再靠运行时缓存临时拼。
+        if !geo.language.isEmpty { profiles[idx].language = geo.language }
+        if !geo.timezoneID.isEmpty { profiles[idx].timezoneID = geo.timezoneID }
     }
 
     // MARK: - 批量操作

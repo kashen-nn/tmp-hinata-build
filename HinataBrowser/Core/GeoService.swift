@@ -131,13 +131,15 @@ enum GeoService {
               let r = try? JSONDecoder().decode(IpApiCo.self, from: data),
               !(r.ip ?? "").isEmpty else { return nil }
         let cc = (r.country_code ?? "").uppercased()
-        let primary = (r.languages ?? "").split(separator: ",").first.map(String.init) ?? ""
         var out = GeoResult()
         out.ip = r.ip ?? ""
         out.countryCode = cc
         out.city = r.city ?? ""
         out.timezoneID = r.timezone ?? ""
-        out.language = languageTag(primary: primary, countryCode: cc)
+        // 语言只按出口国家查表定（Octo 式：语言是环境自己的字段，
+        // 由国家决定）。ipapi.co 的 languages 字段是它自家库的值，
+        // 实测能给出与出口国家对不上的语言，绝不能拿它定语言。
+        out.language = countryLanguage[cc] ?? ""
         out.latitude = r.latitude
         out.longitude = r.longitude
         out.isp = r.org ?? ""

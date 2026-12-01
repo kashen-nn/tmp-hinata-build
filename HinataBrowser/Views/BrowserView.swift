@@ -77,6 +77,12 @@ struct BrowserView: View {
             openWithGeo(cached)
             if let fresh = await GeoService.resolve(for: profile) {
                 GeoService.saveGeo(fresh, for: profile)
+                // 出口变了（语言/时区对不上）：用新定位重建会话。
+                // 否则整个会话都会挂着旧出口的语言/时区，直到用户手动退出重进。
+                // 标签页网址有持续保存，新会话 init 时会自动恢复。
+                if fresh.language != cached.language || fresh.timezoneID != cached.timezoneID {
+                    openWithGeo(fresh)
+                }
             }
             return
         }
