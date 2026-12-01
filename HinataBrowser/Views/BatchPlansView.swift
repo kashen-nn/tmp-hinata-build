@@ -128,7 +128,7 @@ struct BatchPlanEditor: View {
                             }
                             TextField("网址", text: $step.url)
                                 .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
+                                .autocapitalization(.none)
                                 .font(.caption.monospaced())
                             TextField("备注", text: $step.note)
                                 .font(.caption)

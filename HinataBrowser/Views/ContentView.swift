@@ -1,13 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
-import WebKit
 
 /// 主界面：环境列表（对标 Octo 的控制台）
 struct ContentView: View {
-    @EnvironmentObject private var store: ProfileStore
+    @StateObject private var store = ProfileStore()
+    @StateObject private var sync = SyncService.shared
+    @StateObject private var automation = AutomationRouter.shared
     @EnvironmentObject private var appRouter: AppRouter
-    @ObservedObject private var sync = SyncService.shared
-    @ObservedObject private var automation = AutomationRouter.shared
 
     @State private var search = ""
     @State private var selectedIDs: Set<UUID> = []
@@ -58,14 +57,10 @@ struct ContentView: View {
                 .background(.bar)
             }
             .sheet(isPresented: $creating) {
-                NavigationStack {
-                    ProfileEditorView(profile: BrowserProfile()) { store.add($0) }
-                }
+                ProfileEditorView(profile: BrowserProfile()) { store.add($0) }
             }
             .sheet(item: $editing) { p in
-                NavigationStack {
-                    ProfileEditorView(profile: p) { store.update($0) }
-                }
+                ProfileEditorView(profile: p) { store.update($0) }
             }
             .sheet(isPresented: $showSettings) {
                 SettingsView(store: store, sync: sync)
@@ -76,18 +71,15 @@ struct ContentView: View {
             .fullScreenCover(item: $appRouter.openedProfile) { p in
                 BrowserView(profile: p,
                             onClose: { appRouter.openedProfile = nil },
-                            onResolved: { effective, geo in
-                                store.touch(effective)
-                                if let geo { store.applyExitInfo(geo, to: effective.id) }
-                            })
+                            onResolved: { store.applyExitInfo($1, to: p.id); store.touch($0) })
             }
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.json],
                           allowsMultipleSelection: false) { result in
                 handleImport(result)
             }
-            .onChange(of: automation.pendingOpen?.id) { _, _ in
-                guard let req = automation.pendingOpen else { return }
+            .onChange(of: automation.pendingOpen) { _, req in
+                guard let req else { return }
                 consume(req)
             }
         }
@@ -122,7 +114,7 @@ struct ContentView: View {
             Text(store.profiles.isEmpty ? "还没有环境" : "没有符合筛选的环境")
                 .font(.headline)
             Text(store.profiles.isEmpty
-                 ? "每个环境 = 独立指纹 + 独立 Cookie 存储。\n点右上角 + 新建。"
+                 ? "每个环境 = 独立指纹 + 独立代理 + 独立 Cookie。\n点右上角 + 新建。"
                  : "换个筛选条件或清空搜索试试。")
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -141,6 +133,7 @@ struct ContentView: View {
             appRouter.open(p)
         } label: {
             HStack(spacing: 12) {
+                // 左侧状态圆点：出口 IP 是否已知
                 Circle()
                     .fill(p.lastExitIP.isEmpty ? Color.secondary.opacity(0.35) : Color.green)
                     .frame(width: 8, height: 8)
@@ -167,8 +160,6 @@ struct ContentView: View {
             }
             .contentShape(Rectangle())
         }
-        // 编辑模式下不要抢点击
-        .buttonStyle(.plain)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) { store.delete(p) } label: {
                 Label("删除", systemImage: "trash")
@@ -215,7 +206,7 @@ struct ContentView: View {
 
     private func subtitle(_ p: BrowserProfile) -> String {
         let preset = DevicePreset.named(p.presetID).name
-        return "\(preset) · \(p.language)"
+        return "\(preset) · \(p.language) · \(p.proxySummary)"
     }
 
     // MARK: - 工具栏
@@ -255,18 +246,7 @@ struct ContentView: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button {
-                    store.addNewDevice()
-                } label: {
-                    Label("生成新设备（自动匹配指纹）", systemImage: "iphone.gen3")
-                }
-                Button {
-                    creating = true
-                } label: {
-                    Label("手动配置环境…", systemImage: "slider.horizontal.3")
-                }
-            } label: {
+            Button { creating = true } label: {
                 Image(systemName: "plus")
             }
         }
@@ -290,10 +270,9 @@ struct ContentView: View {
                     }
                     Spacer()
                     Menu {
-                        ForEach(groups(of: store.profiles), id: \.self) { g in
-                            Button("移到 \(g)") { move(group: g) }
-                        }
-                        Button("移到新分组…") { move(group: "新分组") }
+                        Button("移到默认分组") { move(group: "默认") }
+                        Button("移到 小号A") { move(group: "小号A") }
+                        Button("移到 小号B") { move(group: "小号B") }
                     } label: {
                         Label("分组", systemImage: "folder")
                     }

@@ -4,9 +4,11 @@ import Combine
 
 /// 环境仓库：本地 JSON 持久化 + iCloud 同步 + 批量操作。
 ///
-/// 冲突处理：按 lastUsedAt / createdAt 时间戳合并，而不是简单覆盖。
-/// 注意：本类整体 @MainActor，所有磁盘写入都在主线程串行执行，
-/// 配置文件很小（几十 KB），不会造成卡顿。
+/// 与 v1 的区别：
+///  - 冲突处理：按 lastModified 时间戳合并，而不是简单覆盖
+///  - 支持 iCloud Drive 同步（可选开关）
+///  - 支持批量编辑 / 批量删除 / 批量移动分组
+///  - 支持 Octo / AdsPower 格式导入
 @MainActor
 final class ProfileStore: ObservableObject {
 
@@ -67,13 +69,16 @@ final class ProfileStore: ObservableObject {
             profiles = []
             return
         }
-        profiles = decoded.sorted { $0.createdAt < $1.createdAt }
+        var migrated = decoded
+        for i in migrated.indices { normalizeUserAgent(&migrated[i]) }
+        profiles = migrated.sorted { $0.createdAt < $1.createdAt }
         localRevision = UserDefaults.standard.integer(forKey: "hb.revision")
     }
 
     private func save() {
         guard let data = try? JSONEncoder().encode(profiles) else { return }
-        try? data.write(to: localFileURL, options: [.atomic])
+        // profiles 里有代理密码：本地文件开完整数据保护，锁屏时不可读。
+        try? data.write(to: localFileURL, options: [.atomic, .completeFileProtection])
         localRevision += 1
         UserDefaults.standard.set(localRevision, forKey: "hb.revision")
         if isCloudSyncEnabled { pushToCloud() }
@@ -84,11 +89,11 @@ final class ProfileStore: ObservableObject {
     private func pushToCloud() {
         guard let url = cloudFileURL,
               let data = try? JSONEncoder().encode(profiles) else { return }
-        try? data.write(to: url, options: [.atomic])
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
     }
 
     /// 从 iCloud 拉取并与本地合并。
-    /// 合并策略：同 id 取比较新的那条；另一侧独有的保留。
+    /// 合并策略：同 id 取 createdAt 较新的那条；另一侧独有的保留。
     func mergeFromCloud() {
         guard let url = cloudFileURL,
               let data = try? Data(contentsOf: url),
@@ -97,6 +102,7 @@ final class ProfileStore: ObservableObject {
         var byID = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
         for r in remote {
             if let local = byID[r.id] {
+                // 用 lastUsedAt ?? createdAt 作为"新鲜度"
                 let localStamp = local.lastUsedAt ?? local.createdAt
                 let remoteStamp = r.lastUsedAt ?? r.createdAt
                 if remoteStamp > localStamp { byID[r.id] = r }
@@ -107,7 +113,6 @@ final class ProfileStore: ObservableObject {
         isLoading = true
         profiles = byID.values.sorted { $0.createdAt < $1.createdAt }
         isLoading = false
-        // 合并结果需要落盘（didSet 被 isLoading 挡住了），这里显式写一次
         save()
     }
 
@@ -123,18 +128,19 @@ final class ProfileStore: ObservableObject {
 
     // MARK: - 增删改
 
-    func add(_ profile: BrowserProfile) {
-        profiles.append(profile)
+    /// 每个环境一份自己的 UA：标准 UA 按环境种子重派生（环境内稳定、
+    /// 跨环境不同），同时把旧版本存下来的 iOS 18 标准 UA 迁移到当前
+    /// 引擎版本。用户手改过的 UA 不动。
+    private func normalizeUserAgent(_ p: inout BrowserProfile) {
+        guard DevicePreset.stockPreset(forUserAgent: p.userAgent) != nil else { return }
+        let preset = DevicePreset.named(p.presetID)
+        p.userAgent = preset.variantUserAgent(seed: p.seed)
     }
 
-    /// 新建一个「全新设备」环境（Octo 式：一条命令生成自洽的新指纹）
-    @discardableResult
-    func addNewDevice(language: String? = nil) -> BrowserProfile {
-        var p = BrowserProfile()
-        p.regenerateAsNewDevice(existing: profiles, language: language)
-        p.name = "新设备 \(profiles.count + 1)"
+    func add(_ profile: BrowserProfile) {
+        var p = profile
+        normalizeUserAgent(&p)
         profiles.append(p)
-        return p
     }
 
     func update(_ profile: BrowserProfile) {
@@ -143,11 +149,6 @@ final class ProfileStore: ObservableObject {
     }
 
     /// 复制：换新 UUID = 全新隔离空间，不共享 Cookie。
-    ///
-    /// 关键差异（v2.1）：副本**同时重生成机型组合**，而不只是换 UUID。
-    /// 仅换 UUID 时指纹种子变了、但屏幕/机型/语言没变，
-    /// 平台上会表现为「同款手机 + 同语言 + 同分辨率」的又一例 ——
-    /// 在批量注册场景是最强的聚类信号。
     func duplicate(_ profile: BrowserProfile) -> BrowserProfile {
         var copy = profile
         copy.id = UUID()
@@ -157,7 +158,7 @@ final class ProfileStore: ObservableObject {
         copy.lastExitIP = ""
         copy.lastExitCountry = ""
         copy.lastExitCity = ""
-        copy.regenerateAsNewDevice(existing: profiles)
+        normalizeUserAgent(&copy)   // 新 UUID = 新种子 = 它自己的 UA
         profiles.append(copy)
         return copy
     }
@@ -229,6 +230,7 @@ final class ProfileStore: ObservableObject {
             var count = 0
             for var p in decoded {
                 if profiles.contains(where: { $0.id == p.id }) { p.id = UUID() }
+                normalizeUserAgent(&p)
                 profiles.append(p)
                 count += 1
             }

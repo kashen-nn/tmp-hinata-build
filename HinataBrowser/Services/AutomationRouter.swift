@@ -24,7 +24,7 @@ final class AutomationRouter: ObservableObject {
     @Published var pendingOpen: PendingOpen? = nil
 
     struct PendingOpen: Identifiable, Equatable {
-        var id = UUID()
+        let id = UUID()
         var profileName: String?
         var profileID: String?
         var url: String?

@@ -5,8 +5,6 @@ cd "$(dirname "$0")"
 
 DERIVED="build/DD"
 
-rm -rf "$DERIVED"
-
 xcodebuild \
   -project HinataBrowser.xcodeproj \
   -scheme HinataBrowser \
@@ -16,7 +14,6 @@ xcodebuild \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \
-  CODE_SIGN_ENTITLEMENTS="" \
   build
 
 APP_PATH=$(find "$DERIVED/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" | head -1)

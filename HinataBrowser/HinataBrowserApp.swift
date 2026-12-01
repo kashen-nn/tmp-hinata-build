@@ -2,18 +2,24 @@ import SwiftUI
 
 @main
 struct HinataBrowserApp: App {
-    // 全局唯一的仓库实例：多处 @StateObject 会互相覆盖，必须提在这里
-    @StateObject private var store = ProfileStore()
     @StateObject private var router = AppRouter()
-    @ObservedObject private var automation = AutomationRouter.shared
+    @StateObject private var automation = AutomationRouter.shared
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // 兜住上次会话的语言，避免页面 JS 用 fetch/XHR 发的请求语言错位
+        if let saved = UserDefaults.standard.string(forKey: "hb.lastLanguage"), !saved.isEmpty {
+            let short = String(saved.prefix(2))
+            UserDefaults.standard.set([saved, short, "en-US"], forKey: "AppleLanguages")
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environmentObject(store)
                 .environmentObject(router)
                 .onOpenURL { url in
+                    // hinatabrowser:// 唤起
                     _ = automation.handle(url)
                 }
                 .onChange(of: scenePhase) { _, phase in

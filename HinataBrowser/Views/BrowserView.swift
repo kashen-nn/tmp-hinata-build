@@ -2,42 +2,118 @@ import SwiftUI
 import WebKit
 
 /// 浏览器窗口：多标签页 + 顶部出口信息 + 检测工具菜单
+/// 对标 Octo 的 profile 窗口。
 struct BrowserView: View {
     let profile: BrowserProfile
     var onClose: () -> Void
     var onResolved: (BrowserProfile, GeoResult?) -> Void = { _, _ in }
 
-    @StateObject private var session: BrowserSession
-    @State private var geoLine: String
-    @State private var newTabObserver: NSObjectProtocol? = nil
-    @State private var started = false
-
-    init(profile: BrowserProfile,
-         onClose: @escaping () -> Void,
-         onResolved: @escaping (BrowserProfile, GeoResult?) -> Void = { _, _ in }) {
-        self.profile = profile
-        self.onClose = onClose
-        self.onResolved = onResolved
-        // 用已保存的出口信息作为默认展示，避免开窗瞬间空白
-        let line: String
-        if profile.lastExitIP.isEmpty {
-            line = "备用设置 · \(profile.timezoneID) · \(profile.language)"
-        } else {
-            let city = profile.lastExitCity.isEmpty ? "" : " · \(profile.lastExitCity)"
-            line = "\(profile.lastExitIP) · \(profile.lastExitCountry)\(city) · \(profile.timezoneID)"
-        }
-        _geoLine = State(initialValue: line)
-        // 注意：这里只捕获入参 profile，不能捕获 self
-        _session = StateObject(wrappedValue: BrowserSession(profile: profile, geo: nil))
-    }
+    @State private var session: BrowserSession? = nil
+    @State private var geoLine = ""
+    @State private var resolving = true
+    @State private var geoFailed = false
 
     var body: some View {
+        Group {
+            if let session {
+                content(session)
+            } else {
+                loadingView
+            }
+        }
+        .task {
+            if session == nil && resolving { await resolveAndOpen() }
+        }
+    }
+
+    // MARK: - 定位中
+
+    private var loadingView: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill").font(.title3)
+                }
+                Spacer()
+            }
+            .padding(.horizontal)
+            Spacer()
+            if resolving {
+                ProgressView().controlSize(.large)
+                Text("正在按出口 IP 定位语言/时区…").font(.headline)
+                Text("查询走本环境自己的代理，拿到出口的国家、时区与语言后再打开网页。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.largeTitle).foregroundStyle(.orange)
+                Text("定位失败").font(.headline)
+                Text("代理可能不通，或定位服务没响应。可以重试，或用环境里保存的备用语言/时区直接打开。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                VStack(spacing: 10) {
+                    Button("重试定位") { Task { await resolveAndOpen() } }
+                        .buttonStyle(.borderedProminent)
+                    Button("用备用设置直接打开") { openSession(with: profile, geo: nil) }
+                }
+            }
+            Spacer()
+            Text("环境：\(profile.name) · \(profile.proxySummary)")
+                .font(.caption2).foregroundStyle(.tertiary)
+                .padding(.bottom)
+        }
+        .padding()
+    }
+
+    // MARK: - 定位与开窗
+
+    private func resolveAndOpen() async {
+        resolving = true
+        let geo = await GeoService.resolve(for: profile)
+        guard let geo else {
+            resolving = false
+            geoFailed = true
+            return
+        }
+        var effective = profile
+        if !geo.timezoneID.isEmpty { effective.timezoneID = geo.timezoneID }
+        if !geo.language.isEmpty { effective.language = geo.language }
+        openSession(with: effective, geo: geo)
+        onResolved(effective, geo)
+    }
+
+    private func openSession(with effective: BrowserProfile, geo: GeoResult?) {
+        // 系统级语言对齐（best-effort）：WebKit 的默认倾向与之一致
+        let short = String(effective.language.prefix(2))
+        UserDefaults.standard.set([effective.language, short, "en-US"], forKey: "AppleLanguages")
+        UserDefaults.standard.set(effective.language, forKey: "AppleLocale")
+
+        if let geo {
+            let city = geo.city.isEmpty ? "" : " · \(geo.city)"
+            geoLine = "\(geo.ip.isEmpty ? "?" : geo.ip) · \(geo.countryCode)\(city) · \(geo.timezoneID)"
+        } else {
+            geoLine = "备用设置 · \(effective.timezoneID) · \(effective.language)"
+        }
+        let s = BrowserSession(profile: effective, geo: geo)
+        session = s
+        // target=_blank 与新窗口请求
+        NotificationCenter.default.addObserver(
+            forName: .hinataOpenNewTab, object: nil, queue: .main
+        ) { note in
+            guard let url = note.userInfo?["url"] as? String, !url.isEmpty else { return }
+            Task { @MainActor in s.loadInNewTab(url) }
+        }
+    }
+
+    // MARK: - 主界面
+
+    private func content(_ session: BrowserSession) -> some View {
         VStack(spacing: 0) {
-            header
+            header(session)
             if let tab = session.selectedTab {
-                addressBar(tab)
+                addressBar(session, tab)
                 if let err = tab.errorText {
-                    errorBanner(err, tab: tab)
+                    errorBanner(err, session: session, tab: tab)
                 }
                 ZStack(alignment: .top) {
                     WebViewContainer(webView: tab.webView)
@@ -48,49 +124,19 @@ struct BrowserView: View {
                             .tint(.accentColor)
                     }
                 }
-                bottomBar(tab)
-            } else {
-                Spacer()
+                bottomBar(session, tab)
             }
         }
-        .task {
-            // 定位只在首次出现时做一次，结果回写给列表
-            guard !started else { return }
-            started = true
-            let geo = await GeoService.resolve(for: profile)
-            if let geo {
-                var effective = profile
-                if !geo.timezoneID.isEmpty { effective.timezoneID = geo.timezoneID }
-                if !geo.language.isEmpty { effective.language = geo.language }
-                let city = geo.city.isEmpty ? "" : " · \(geo.city)"
-                geoLine = "\(geo.ip.isEmpty ? "?" : geo.ip) · \(geo.countryCode)\(city) · \(geo.timezoneID)"
-                onResolved(effective, geo)
-            }
-            session.start()
-        }
-        .onAppear {
-            newTabObserver = NotificationCenter.default.addObserver(
-                forName: .hinataOpenNewTab, object: nil, queue: .main
-            ) { [weak session] note in
-                guard let url = note.userInfo?["url"] as? String, !url.isEmpty,
-                      let session else { return }
-                Task { @MainActor in session.loadInNewTab(url) }
-            }
-        }
-        .onDisappear {
-            if let newTabObserver {
-                NotificationCenter.default.removeObserver(newTabObserver)
-            }
-        }
-        .sheet(isPresented: $session.showTabSwitcher) {
-            // 用 ObservedObject 包装，避免把整个 BrowserSession 交给子视图重新持有
+        .sheet(isPresented: Binding(
+            get: { session.showTabSwitcher },
+            set: { session.showTabSwitcher = $0 })) {
             TabSwitcherView(session: session)
         }
     }
 
     // MARK: 头部
 
-    private var header: some View {
+    private func header(_ session: BrowserSession) -> some View {
         HStack(spacing: 8) {
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill").font(.title3)
@@ -135,14 +181,14 @@ struct BrowserView: View {
 
     // MARK: 地址栏
 
-    private func addressBar(_ tab: TabSession) -> some View {
+    private func addressBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
         HStack(spacing: 8) {
             TextField("网址或搜索", text: Binding(
                 get: { tab.urlText },
                 set: { tab.urlText = $0 }
             ))
             .textFieldStyle(.plain)
-            .textInputAutocapitalization(.never)
+            .autocapitalization(.none)
             .autocorrectionDisabled()
             .keyboardType(.URL)
             .submitLabel(.go)
@@ -163,7 +209,7 @@ struct BrowserView: View {
         .padding(.horizontal, 12).padding(.bottom, 6)
     }
 
-    private func errorBanner(_ text: String, tab: TabSession) -> some View {
+    private func errorBanner(_ text: String, session: BrowserSession, tab: TabSession) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
@@ -181,7 +227,7 @@ struct BrowserView: View {
 
     // MARK: 底部
 
-    private func bottomBar(_ tab: TabSession) -> some View {
+    private func bottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
         HStack(spacing: 24) {
             Button { tab.webView.goBack() } label: {
                 Image(systemName: "chevron.backward")
@@ -190,6 +236,12 @@ struct BrowserView: View {
             Button { tab.webView.goForward() } label: {
                 Image(systemName: "chevron.forward")
             }.disabled(!tab.canGoForward)
+
+            Button {
+                if tab.webView.canGoBack { tab.webView.goBack() }
+            } label: {
+                Image(systemName: "arrow.uturn.backward").opacity(tab.canGoBack ? 1 : 0.3)
+            }
 
             Spacer()
 

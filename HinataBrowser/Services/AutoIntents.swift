@@ -31,9 +31,12 @@ struct OpenProfileIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let req = AutomationRouter.PendingOpen(profileName: profileName, url: url,
-                                               newTab: newTab)
-        await MainActor.run { AutomationRouter.shared.pendingOpen = req }
+        let router = await AutomationRouter.shared
+        var req = AutomationRouter.PendingOpen()
+        req.profileName = profileName
+        req.url = url
+        req.newTab = newTab
+        await MainActor.run { router.pendingOpen = req }
         return .result(dialog: "正在打开环境「\(profileName)」")
     }
 }
@@ -48,8 +51,11 @@ struct CheckExitIPIntent: AppIntent {
     var profileName: String
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let req = AutomationRouter.PendingOpen(profileName: profileName, url: "https://ip.sb")
-        await MainActor.run { AutomationRouter.shared.pendingOpen = req }
+        let router = await AutomationRouter.shared
+        var req = AutomationRouter.PendingOpen()
+        req.profileName = profileName
+        req.url = "https://ip.sb"
+        await MainActor.run { router.pendingOpen = req }
         return .result(dialog: "正在为「\(profileName)」检查出口 IP")
     }
 }
@@ -74,10 +80,13 @@ struct BatchOpenIntent: AppIntent {
         guard let first = names.first else {
             return .result(dialog: "没有可打开的环境")
         }
+        let router = await AutomationRouter.shared
         await MainActor.run {
-            AutomationRouter.shared.pendingOpen =
-                AutomationRouter.PendingOpen(profileName: first, url: url)
-            AutomationRouter.shared.queued = Array(names.dropFirst()).map {
+            var req = AutomationRouter.PendingOpen()
+            req.profileName = first
+            req.url = url
+            router.pendingOpen = req
+            router.queued = Array(names.dropFirst()).map {
                 AutomationRouter.PendingOpen(profileName: $0, url: url)
             }
         }
