@@ -24,6 +24,9 @@ struct BrowserView: View {
         .task {
             if session == nil && resolving { await resolveAndOpen() }
         }
+        .onDisappear {
+            session?.persistTabs()
+        }
     }
 
     // MARK: - 定位中
@@ -69,17 +72,46 @@ struct BrowserView: View {
 
     private func resolveAndOpen() async {
         resolving = true
-        let geo = await GeoService.resolve(for: profile)
-        guard let geo else {
-            resolving = false
-            geoFailed = true
+        // 有上次的定位缓存：立刻开窗（重进环境秒开），新定位在后台刷新缓存
+        if let cached = GeoService.cachedGeo(for: profile) {
+            openWithGeo(cached)
+            if let fresh = await GeoService.resolve(for: profile) {
+                GeoService.saveGeo(fresh, for: profile)
+            }
             return
         }
+        // 没缓存：最多等 6 秒。定位只是为了对齐语言/时区，
+        // 绝不能因为它慢或失败就把用户堵在加载页进不去。
+        let geo = await resolveWithCap(seconds: 6)
+        if let geo {
+            GeoService.saveGeo(geo, for: profile)
+            openWithGeo(geo)
+        } else {
+            openSession(with: profile, geo: nil)
+            onResolved(profile, nil)
+        }
+    }
+
+    private func openWithGeo(_ geo: GeoResult) {
         var effective = profile
         if !geo.timezoneID.isEmpty { effective.timezoneID = geo.timezoneID }
         if !geo.language.isEmpty { effective.language = geo.language }
         openSession(with: effective, geo: geo)
         onResolved(effective, geo)
+    }
+
+    /// 定位与 6 秒上限赛跑：先到先用，超时返回 nil（调用方用环境自带设置开窗）。
+    private func resolveWithCap(seconds: Double) async -> GeoResult? {
+        await withTaskGroup(of: GeoResult?.self) { group in
+            group.addTask { await GeoService.resolve(for: profile) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     private func openSession(with effective: BrowserProfile, geo: GeoResult?) {
@@ -111,7 +143,6 @@ struct BrowserView: View {
         VStack(spacing: 0) {
             header(session)
             if let tab = session.selectedTab {
-                addressBar(session, tab)
                 if let err = tab.errorText {
                     errorBanner(err, session: session, tab: tab)
                 }
@@ -124,7 +155,7 @@ struct BrowserView: View {
                             .tint(.accentColor)
                     }
                 }
-                bottomBar(session, tab)
+                safariBottomBar(session, tab)
             }
         }
         .sheet(isPresented: Binding(
@@ -159,7 +190,7 @@ struct BrowserView: View {
                         Label("管理标签页（\(session.tabs.count)）", systemImage: "square.on.square")
                     }
                     Button {
-                        session.loadInNewTab("about:blank")
+                        session.newTab(url: session.profile.startURL)
                     } label: {
                         Label("新建标签页", systemImage: "plus.square")
                     }
@@ -176,38 +207,10 @@ struct BrowserView: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.bar)
+        .background(.ultraThinMaterial)
     }
 
     // MARK: 地址栏
-
-    private func addressBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        HStack(spacing: 8) {
-            TextField("网址或搜索", text: Binding(
-                get: { tab.urlText },
-                set: { tab.urlText = $0 }
-            ))
-            .textFieldStyle(.plain)
-            .autocapitalization(.none)
-            .autocorrectionDisabled()
-            .keyboardType(.URL)
-            .submitLabel(.go)
-            .onSubmit { session.load(tab.urlText, in: tab) }
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-
-            if tab.isLoading {
-                Button { tab.webView.stopLoading() } label: {
-                    Image(systemName: "xmark")
-                }
-            } else {
-                Button { session.load(tab.urlText, in: tab) } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-            }
-        }
-        .padding(.horizontal, 12).padding(.bottom, 6)
-    }
 
     private func errorBanner(_ text: String, session: BrowserSession, tab: TabSession) -> some View {
         HStack(spacing: 8) {
@@ -227,39 +230,64 @@ struct BrowserView: View {
 
     // MARK: 底部
 
-    private func bottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        HStack(spacing: 24) {
-            Button { tab.webView.goBack() } label: {
-                Image(systemName: "chevron.backward")
-            }.disabled(!tab.canGoBack)
+    private func safariBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
+        VStack(spacing: 8) {
+            // 地址栏：Safari 式底部胶囊
+            HStack(spacing: 8) {
+                TextField("网址或搜索", text: Binding(
+                    get: { tab.urlText },
+                    set: { tab.urlText = $0 }
+                ))
+                .textFieldStyle(.plain)
+                .autocapitalization(.none)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit { session.load(tab.urlText, in: tab) }
 
-            Button { tab.webView.goForward() } label: {
-                Image(systemName: "chevron.forward")
-            }.disabled(!tab.canGoForward)
-
-            Button {
-                if tab.webView.canGoBack { tab.webView.goBack() }
-            } label: {
-                Image(systemName: "arrow.uturn.backward").opacity(tab.canGoBack ? 1 : 0.3)
-            }
-
-            Spacer()
-
-            Button {
-                session.showTabSwitcher = true
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "square.on.square")
-                    Text("\(session.tabs.count)").font(.caption2)
+                if tab.isLoading {
+                    Button { tab.webView.stopLoading() } label: {
+                        Image(systemName: "xmark")
+                    }
+                } else {
+                    Button { session.load(tab.urlText, in: tab) } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
                 }
             }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 0.5))
 
-            Button { session.loadInNewTab("about:blank") } label: {
-                Image(systemName: "plus.square")
+            // 工具行：后退 / 前进 · 标签页 · 新建（同 Safari 底部工具栏）
+            HStack(spacing: 26) {
+                Button { tab.webView.goBack() } label: {
+                    Image(systemName: "chevron.backward")
+                }.disabled(!tab.canGoBack)
+
+                Button { tab.webView.goForward() } label: {
+                    Image(systemName: "chevron.forward")
+                }.disabled(!tab.canGoForward)
+
+                Spacer()
+
+                Button {
+                    session.showTabSwitcher = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "square.on.square")
+                        Text("\(session.tabs.count)").font(.caption2)
+                    }
+                }
+
+                Button { session.newTab(url: session.profile.startURL) } label: {
+                    Image(systemName: "plus.square")
+                }
             }
+            .padding(.horizontal, 10)
         }
-        .padding(.horizontal, 24).padding(.vertical, 10)
-        .background(.bar)
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+        .background(.ultraThinMaterial)
     }
 }
 
@@ -269,38 +297,27 @@ struct TabSwitcherView: View {
     @ObservedObject var session: BrowserSession
     @Environment(\.dismiss) private var dismiss
 
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
+
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(session.tabs) { tab in
-                    Button {
-                        session.selectedTabID = tab.id
-                        dismiss()
-                    } label: {
-                        HStack {
-                            Image(systemName: tab.id == session.selectedTab?.id
-                                  ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(tab.id == session.selectedTab?.id
-                                                 ? Color.accentColor : Color.secondary)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tab.title).font(.subheadline).foregroundStyle(.primary).lineLimit(1)
-                                if let host = tab.webView.url?.host {
-                                    Text(host).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            Spacer()
-                        }
-                    }
-                    .swipeActions {
-                        Button(role: .destructive) {
-                            session.closeTab(tab)
-                        } label: {
-                            Label("关闭", systemImage: "xmark")
-                        }
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(session.tabs) { tab in
+                        tabCard(tab)
                     }
                 }
+                .padding(14)
             }
-            .navigationTitle("标签页")
+            .background(
+                LinearGradient(colors: [Color.indigo.opacity(0.18), Color.teal.opacity(0.10)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+            )
+            .navigationTitle("标签页（\(session.tabs.count)）")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -310,15 +327,85 @@ struct TabSwitcherView: View {
                     }.foregroundStyle(.red)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        session.newTab(url: "about:blank")
-                        dismiss()
-                    } label: {
-                        Image(systemName: "plus")
-                    }
+                    Button("完成") { dismiss() }
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    session.newTab(url: session.profile.startURL)
+                    dismiss()
+                } label: {
+                    Label("新建标签页", systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(.ultraThinMaterial)
+            }
+            .onAppear { session.captureAllSnapshots() }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
+    }
+
+    private func tabCard(_ tab: TabSession) -> some View {
+        let isCurrent = tab.id == session.selectedTab?.id
+        return VStack(spacing: 0) {
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let img = tab.snapshot {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ZStack {
+                            Color.primary.opacity(0.05)
+                            VStack(spacing: 6) {
+                                Image(systemName: "globe")
+                                    .font(.title2).foregroundStyle(.secondary)
+                                Text(tab.webView.url?.host ?? "")
+                                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .frame(height: 150)
+                .frame(maxWidth: .infinity)
+                .clipped()
+
+                Button {
+                    session.closeTab(tab)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.black.opacity(0.45))
+                        .padding(6)
+                }
+            }
+
+            HStack(spacing: 5) {
+                if isCurrent {
+                    Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                }
+                Text(tab.title)
+                    .font(.caption.weight(isCurrent ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 9).padding(.vertical, 7)
+        }
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(isCurrent ? Color.accentColor : Color.primary.opacity(0.10),
+                    lineWidth: isCurrent ? 1.5 : 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture {
+            session.selectedTabID = tab.id
+            session.persistTabs()
+            dismiss()
+        }
     }
 }

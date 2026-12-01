@@ -29,6 +29,12 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
+                // 玻璃底色：柔和渐变垫在列表后面，行卡片透出磨砂感
+                LinearGradient(colors: [Color.indigo.opacity(0.22), Color.teal.opacity(0.12),
+                                        Color.blue.opacity(0.16)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .ignoresSafeArea()
+
                 listBody
 
                 if let toast {
@@ -43,6 +49,8 @@ struct ContentView: View {
             }
             .navigationTitle("环境")
             .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "搜索名称 / 分组 / 标签")
             .environment(\.editMode, $editMode)
@@ -54,7 +62,7 @@ struct ContentView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.bottom, 6)
-                .background(.bar)
+                .background(.ultraThinMaterial)
             }
             .sheet(isPresented: $creating) {
                 ProfileEditorView(profile: BrowserProfile()) { store.add($0) }
@@ -102,11 +110,13 @@ struct ContentView: View {
                         ForEach(items.filter { ($0.group.isEmpty ? "默认" : $0.group) == group }) { p in
                             profileRow(p)
                                 .tag(p.id)
+                                .listRowBackground(Color.primary.opacity(0.05))
                         }
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
         }
     }
 

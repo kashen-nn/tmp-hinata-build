@@ -166,6 +166,8 @@ final class ProfileStore: ObservableObject {
     func delete(_ profile: BrowserProfile) {
         profiles.removeAll { $0.id == profile.id }
         WKWebsiteDataStore.remove(forIdentifier: profile.id) { _ in }
+        TabStateStore.clear(profileID: profile.id)
+        GeoService.clearCache(for: profile.id)
     }
 
     func touch(_ profile: BrowserProfile) {
@@ -185,6 +187,8 @@ final class ProfileStore: ObservableObject {
     func deleteAll(_ ids: Set<UUID>) {
         for id in ids {
             WKWebsiteDataStore.remove(forIdentifier: id) { _ in }
+            TabStateStore.clear(profileID: id)
+            GeoService.clearCache(for: id)
         }
         profiles.removeAll { ids.contains($0.id) }
     }

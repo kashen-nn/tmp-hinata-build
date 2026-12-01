@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-struct GeoResult: Equatable {
+struct GeoResult: Equatable, Codable {
     var ip: String = ""
     var countryCode: String = ""
     var city: String = ""
@@ -36,7 +36,7 @@ enum GeoService {
 
     static func makeSession(for profile: BrowserProfile) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForRequest = 8
         config.waitsForConnectivity = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         if profile.proxyType != .none,
@@ -78,12 +78,40 @@ enum GeoService {
     // MARK: - 解析
 
     static func resolve(for profile: BrowserProfile) async -> GeoResult? {
+        // 三个源并行查，谁先回来用谁。旧实现是串行轮询（单源超时 10 秒，
+        // 最坏 30 秒才打开窗口），用户点开环境像卡死。
         let session = makeSession(for: profile)
+        return await withTaskGroup(of: GeoResult?.self) { group in
+            group.addTask { await queryIpApiCo(session: session) }
+            group.addTask { await queryIpInfo(session: session) }
+            group.addTask { await queryIpApiCom(session: session) }
+            for await r in group {
+                if let r {
+                    group.cancelAll()
+                    return r
+                }
+            }
+            return nil
+        }
+    }
 
-        if let r = await queryIpApiCo(session: session) { return r }
-        if let r = await queryIpInfo(session: session) { return r }
-        if let r = await queryIpApiCom(session: session) { return r }
-        return nil
+    // MARK: - 定位缓存（重进环境秒开）
+
+    private static func cacheKey(_ id: UUID) -> String { "hinata.geo." + id.uuidString }
+
+    static func cachedGeo(for profile: BrowserProfile) -> GeoResult? {
+        guard let data = UserDefaults.standard.data(forKey: cacheKey(profile.id)) else { return nil }
+        return try? JSONDecoder().decode(GeoResult.self, from: data)
+    }
+
+    static func saveGeo(_ geo: GeoResult, for profile: BrowserProfile) {
+        if let data = try? JSONEncoder().encode(geo) {
+            UserDefaults.standard.set(data, forKey: cacheKey(profile.id))
+        }
+    }
+
+    static func clearCache(for id: UUID) {
+        UserDefaults.standard.removeObject(forKey: cacheKey(id))
     }
 
     private struct IpApiCo: Decodable {

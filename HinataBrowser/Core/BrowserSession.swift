@@ -48,12 +48,15 @@ final class TabSession: ObservableObject, Identifiable {
     @Published var isLoading: Bool = false
     @Published var estimatedProgress: Double = 0
     @Published var errorText: String? = nil
+    /// 页面快照（标签页总览网格用，对标 Safari）
+    @Published var snapshot: UIImage? = nil
 
     private var observations: [NSKeyValueObservation] = []
     private var errorObservers: [NSObjectProtocol] = []
 
     init(configuration: WKWebViewConfiguration) {
-        let wv = WKWebView(frame: .zero, configuration: configuration)
+        // 给一个真实尺寸：没被显示过的标签页也能截快照（总览网格用）
+        let wv = WKWebView(frame: UIScreen.main.bounds, configuration: configuration)
         wv.allowsBackForwardNavigationGestures = true
         wv.allowsLinkPreview = true
         self.webView = wv
@@ -108,6 +111,17 @@ final class TabSession: ObservableObject, Identifiable {
         for o in errorObservers { NotificationCenter.default.removeObserver(o) }
     }
 
+    /// 截取当前页面快照，供标签页总览网格显示（Safari 式）。
+    func captureSnapshot() {
+        guard webView.bounds.width > 0, webView.url != nil else { return }
+        let cfg = WKSnapshotConfiguration()
+        cfg.rect = webView.bounds
+        webView.takeSnapshot(with: cfg) { [weak self] image, _ in
+            guard let image else { return }
+            self?.snapshot = image
+        }
+    }
+
     private static func humanize(_ error: NSError) -> String {
         switch error.code {
         case NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost:
@@ -124,6 +138,36 @@ final class TabSession: ObservableObject, Identifiable {
         default:
             return "加载失败（\(error.code)）"
         }
+    }
+}
+
+// MARK: - 标签页状态持久化（退出重进恢复网址）
+
+/// 每个环境上次打开着的标签页网址 + 选中的是第几个。
+/// 退出环境再进来时恢复，不再每次都从起始页重开。
+enum TabStateStore {
+    private struct Saved: Codable {
+        var urls: [String]
+        var selected: Int
+    }
+
+    private static func key(_ id: UUID) -> String { "hinata.tabstate." + id.uuidString }
+
+    static func save(profileID: UUID, urls: [String], selected: Int) {
+        let s = Saved(urls: urls, selected: selected)
+        if let data = try? JSONEncoder().encode(s) {
+            UserDefaults.standard.set(data, forKey: key(profileID))
+        }
+    }
+
+    static func load(profileID: UUID) -> (urls: [String], selected: Int)? {
+        guard let data = UserDefaults.standard.data(forKey: key(profileID)),
+              let s = try? JSONDecoder().decode(Saved.self, from: data) else { return nil }
+        return (s.urls, s.selected)
+    }
+
+    static func clear(profileID: UUID) {
+        UserDefaults.standard.removeObject(forKey: key(profileID))
     }
 }
 
@@ -189,11 +233,42 @@ final class BrowserSession: ObservableObject {
         config.applicationNameForUserAgent = ""
         self.configuration = config
 
-        newTab(url: profile.startURL)
+        // 恢复上次退出时打开着的标签页；没有记录才开起始页
+        if let saved = TabStateStore.load(profileID: profile.id), !saved.urls.isEmpty {
+            var created: [TabSession] = []
+            for u in saved.urls { created.append(newTab(url: u)) }
+            let idx = min(max(saved.selected, 0), created.count - 1)
+            selectedTabID = created[idx].id
+        } else {
+            newTab(url: profile.startURL)
+        }
+    }
+
+    /// 把当前标签页网址存下来，供下次打开本环境时恢复。
+    /// 空白页不存；一个可存的都没有就清掉记录（下次开起始页）。
+    func persistTabs() {
+        var urls: [String] = []
+        var selected = 0
+        for tab in tabs {
+            guard let u = tab.webView.url?.absoluteString,
+                  !u.isEmpty, u != "about:blank" else { continue }
+            if tab.id == selectedTabID { selected = urls.count }
+            urls.append(u)
+        }
+        if urls.isEmpty {
+            TabStateStore.clear(profileID: profile.id)
+        } else {
+            TabStateStore.save(profileID: profile.id, urls: urls, selected: selected)
+        }
     }
 
     var selectedTab: TabSession? {
         tabs.first { $0.id == selectedTabID } ?? tabs.first
+    }
+
+    /// 给所有标签页截快照（打开标签页总览时调用）。
+    func captureAllSnapshots() {
+        for t in tabs { t.captureSnapshot() }
     }
 
     var acceptLanguage: String { profile.acceptLanguageHeader }
@@ -210,6 +285,7 @@ final class BrowserSession: ObservableObject {
         tabs.append(tab)
         selectedTabID = tab.id
         if let url, !url.isEmpty { load(url, in: tab) }
+        persistTabs()
         return tab
     }
 
@@ -222,12 +298,14 @@ final class BrowserSession: ObservableObject {
             selectedTabID = tabs.last?.id
         }
         if tabs.isEmpty { newTab(url: "about:blank") }
+        persistTabs()
     }
 
     func closeAll() {
         for t in tabs { TabNavigationProxy.shared.unregister(tab: t) }
         tabs.forEach { $0.webView.stopLoading() }
         tabs = []
+        TabStateStore.clear(profileID: profile.id)
         newTab(url: "about:blank")
     }
 
@@ -250,6 +328,10 @@ final class BrowserSession: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")
         target.webView.load(request)
+        // 导航目标先记下来：页面还没加载完就退出，重进也能恢复到这个网址
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.persistTabs()
+        }
     }
 
     func loadInNewTab(_ url: String) {
@@ -260,6 +342,7 @@ final class BrowserSession: ObservableObject {
         let store = configuration.websiteDataStore
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         await store.removeData(ofTypes: types, modifiedSince: Date(timeIntervalSince1970: 0))
+        TabStateStore.clear(profileID: profile.id)
         closeAll()
         newTab(url: profile.startURL)
     }
