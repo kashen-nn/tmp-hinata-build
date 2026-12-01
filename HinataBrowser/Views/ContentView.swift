@@ -50,7 +50,6 @@ struct ContentView: View {
             .navigationTitle("环境")
             .navigationBarTitleDisplayMode(.large)
             .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "搜索名称 / 分组 / 标签")
             .environment(\.editMode, $editMode)
