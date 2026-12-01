@@ -71,7 +71,10 @@ struct ContentView: View {
             .fullScreenCover(item: $appRouter.openedProfile) { p in
                 BrowserView(profile: p,
                             onClose: { appRouter.openedProfile = nil },
-                            onResolved: { store.applyExitInfo($1, to: p.id); store.touch($0) })
+                            onResolved: { effective, geo in
+                                if let geo { store.applyExitInfo(geo, to: p.id) }
+                                store.touch(effective)
+                            })
             }
             .fileImporter(isPresented: $showImporter,
                           allowedContentTypes: [.json],

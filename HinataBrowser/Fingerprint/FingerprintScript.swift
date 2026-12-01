@@ -752,7 +752,7 @@ enum FingerprintScript {
           if (window.Worker && window.Blob && window.URL && URL.createObjectURL) {
             const BOOT_MARK = '__hbWorkerBootstrap';
             const WORKER_CORE = `(function () {
-  try {
+    try {
     var C = globalThis.__HB_CONFIG || {};
     try { delete globalThis.__HB_CONFIG; } catch (e) {}
     var reg = new WeakMap();
@@ -881,8 +881,8 @@ enum FingerprintScript {
         try { globalThis.Date = WDate; } catch (e) {}
       }
     } catch (e) {}
-  } catch (e) {}
-})();`;
+    } catch (e) {}
+    })();`;
             const makeBootstrap = (origURL) =>
               '/*' + BOOT_MARK + '*/globalThis.__HB_CONFIG=' + JSON.stringify(CFG) + ';' +
               (origURL ? 'try{Object.defineProperty(globalThis,Symbol.for("hbOriginalURL"),{value:' + JSON.stringify(origURL) + ',enumerable:false,configurable:true,writable:false});}catch(e){}' : '') +

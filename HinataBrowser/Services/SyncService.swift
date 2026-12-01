@@ -20,6 +20,12 @@ final class SyncService: ObservableObject {
     @Published var statusText: String = "未开启"
     @Published var conflictCount: Int = 0
 
+    /// iCloud 容器是否可用（SettingsView 用它决定同步开关是否可点）。
+    /// 与 setEnabled 内部的可用性检查同一判据。
+    var cloudAvailable: Bool {
+        FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
+    }
+
     private init() {
         isEnabled = UserDefaults.standard.bool(forKey: ProfileStore.iCloudKey)
         lastSyncAt = UserDefaults.standard.object(forKey: "hb.lastSyncAt") as? Date
