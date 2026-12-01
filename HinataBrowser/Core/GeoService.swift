@@ -223,16 +223,16 @@ extension GeoService {
         var dict: [String: Any] = [:]
         switch type {
         case .http:
-            dict[kCFNetworkProxiesHTTPEnable as String] = true
-            dict[kCFNetworkProxiesHTTPProxy as String] = host
-            dict[kCFNetworkProxiesHTTPPort as String] = port
-            dict[kCFNetworkProxiesHTTPSEnable as String] = true
-            dict[kCFNetworkProxiesHTTPSProxy as String] = host
-            dict[kCFNetworkProxiesHTTPSPort as String] = port
+            dict["HTTPEnable"] = true
+            dict["HTTPProxy"] = host
+            dict["HTTPPort"] = port
+            dict["HTTPSEnable"] = true
+            dict["HTTPSProxy"] = host
+            dict["HTTPSPort"] = port
         case .socks5:
-            dict[kCFNetworkProxiesSOCKSEnable as String] = true
-            dict[kCFNetworkProxiesSOCKSProxy as String] = host
-            dict[kCFNetworkProxiesSOCKSPort as String] = port
+            dict["SOCKSEnable"] = true
+            dict["SOCKSProxy"] = host
+            dict["SOCKSPort"] = port
         case .none:
             break
         }
