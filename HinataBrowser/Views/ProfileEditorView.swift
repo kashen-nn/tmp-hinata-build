@@ -11,6 +11,8 @@ struct ProfileEditorView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var proxyLine = ""
+    @State private var proxyTesting = false
+    @State private var proxyTestResult: String? = nil
     @State private var tagInput = ""
     @State private var showAdvanced = false
 
@@ -126,6 +128,30 @@ struct ProfileEditorView: View {
                         if profile.parseProxyLine(proxyLine) { proxyLine = "" }
                     }
                     .disabled(proxyLine.isEmpty)
+                }
+                if profile.proxyType != .none {
+                    Button {
+                        proxyTesting = true
+                        proxyTestResult = nil
+                        let p = profile
+                        Task {
+                            proxyTestResult = await GeoService.testProxy(
+                                type: p.proxyType, host: p.proxyHost, port: p.proxyPort,
+                                user: p.proxyUser, pass: p.proxyPass)
+                            proxyTesting = false
+                        }
+                    } label: {
+                        HStack {
+                            Text("测试代理")
+                            if proxyTesting { ProgressView() }
+                        }
+                    }
+                    .disabled(proxyTesting || profile.proxyHost.isEmpty)
+                    if let proxyTestResult {
+                        Text(proxyTestResult)
+                            .font(.caption)
+                            .foregroundStyle(proxyTestResult.hasPrefix("通") ? .green : .red)
+                    }
                 }
             } header: {
                 Text("代理")

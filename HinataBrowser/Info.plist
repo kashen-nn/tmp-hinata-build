@@ -63,6 +63,39 @@
 		<string>BatchOpenIntent</string>
 	</array>
 
+	<!-- 照搬 Octo：允许 HTTP 明文（部分代理与定位接口需要） -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+
+	<!-- 照搬 Octo：网站调相机/麦克风/定位/存图的权限声明 -->
+	<key>NSCameraUsageDescription</key>
+	<string>Websites you visit may request camera access for video calls, QR scanning, or photo uploads.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Websites you visit may request microphone access for voice calls or voice input.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Websites you visit may request access to your location.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save images from websites to your photo library.</string>
+
+	<!-- 照搬 Octo：注册为 http/https 链接的打开方式之一 -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>com.hinata.browser.weburl</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>http</string>
+				<string>https</string>
+			</array>
+		</dict>
+	</array>
+
 	<!-- 本地网络权限提示（部分代理需要） -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于连接你配置的代理服务器。</string>

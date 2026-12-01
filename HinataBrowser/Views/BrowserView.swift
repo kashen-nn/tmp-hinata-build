@@ -76,13 +76,9 @@ struct BrowserView: View {
         if let cached = GeoService.cachedGeo(for: profile) {
             openWithGeo(cached)
             if let fresh = await GeoService.resolve(for: profile) {
+                // 只刷新缓存和已存环境（onResolved 里写回），下次打开就是新出口的设置。
+                // 不再当场重建会话——那会把正在加载的页面全部推倒重来，开窗卡半天。
                 GeoService.saveGeo(fresh, for: profile)
-                // 出口变了（语言/时区对不上）：用新定位重建会话。
-                // 否则整个会话都会挂着旧出口的语言/时区，直到用户手动退出重进。
-                // 标签页网址有持续保存，新会话 init 时会自动恢复。
-                if fresh.language != cached.language || fresh.timezoneID != cached.timezoneID {
-                    openWithGeo(fresh)
-                }
             }
             return
         }
@@ -156,6 +152,9 @@ struct BrowserView: View {
 
             VStack(spacing: 8) {
                 floatingHeader(session)
+                    .opacity((session.selectedTab?.chromeCollapsed ?? false) ? 0 : 1)
+                    .offset(y: (session.selectedTab?.chromeCollapsed ?? false) ? -14 : 0)
+                    .allowsHitTesting(!(session.selectedTab?.chromeCollapsed ?? false))
                 if let tab = session.selectedTab, let err = tab.errorText {
                     errorBanner(err, session: session, tab: tab)
                 }
@@ -247,6 +246,44 @@ struct BrowserView: View {
     // MARK: 底部
 
     private func floatingBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
+        Group {
+            if tab.chromeCollapsed {
+                collapsedBottomBar(session, tab)
+            } else {
+                expandedBottomBar(session, tab)
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: tab.chromeCollapsed)
+    }
+
+    /// 收起态（Safari 式）：只剩一条小胶囊，显示当前域名；点它展开，
+    /// 右边小圆按钮照样能打开标签页总览。
+    private func collapsedBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
+        HStack(spacing: 10) {
+            Spacer()
+            Button { tab.expandChrome() } label: {
+                Text(tab.webView.url?.host ?? tab.urlText)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .frame(height: 34)
+            }
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+            Button { session.showTabSwitcher = true } label: {
+                Image(systemName: "square.on.square")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 34, height: 34)
+            }
+            .background(.ultraThinMaterial, in: Circle())
+            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+            Spacer()
+        }
+    }
+
+    private func expandedBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
         HStack(spacing: 10) {
             // 后退：圆形玻璃按钮（长按 = 前进）
             Button { tab.webView.goBack() } label: {
@@ -433,7 +470,7 @@ struct TabSwitcherView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture {
-            session.selectedTabID = tab.id
+            session.select(tab)
             session.persistTabs()
             dismiss()
         }

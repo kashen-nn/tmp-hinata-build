@@ -50,6 +50,13 @@ final class TabSession: ObservableObject, Identifiable {
     @Published var errorText: String? = nil
     /// 页面快照（标签页总览网格用，对标 Safari）
     @Published var snapshot: UIImage? = nil
+    /// 恢复时先记下网址、切到这个标签才真正加载（懒加载，不然开窗时所有标签一起加载卡半天）
+    var pendingURL: String? = nil
+    /// 工具栏收起状态（Safari 式：下滑收起、上滑展开）
+    @Published var chromeCollapsed: Bool = false
+    private var lastScrollY: CGFloat = 0
+
+    func expandChrome() { chromeCollapsed = false }
 
     private var observations: [NSKeyValueObservation] = []
     private var errorObservers: [NSObjectProtocol] = []
@@ -64,6 +71,22 @@ final class TabSession: ObservableObject, Identifiable {
     }
 
     private func observe() {
+        observations.append(webView.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
+            let y = sv.contentOffset.y
+            Task { @MainActor in
+                guard let self else { return }
+                let dy = y - self.lastScrollY
+                if y < 80 {
+                    if self.chromeCollapsed { self.chromeCollapsed = false }
+                } else if dy > 5 {
+                    if !self.chromeCollapsed { self.chromeCollapsed = true }
+                } else if dy < -5 {
+                    if self.chromeCollapsed { self.chromeCollapsed = false }
+                }
+                self.lastScrollY = y
+            }
+        })
+
         observations.append(webView.observe(\.title, options: [.new]) { [weak self] wv, _ in
             Task { @MainActor in
                 self?.title = (wv.title?.isEmpty == false ? wv.title! : (wv.url?.host ?? "新标签页"))
@@ -233,12 +256,17 @@ final class BrowserSession: ObservableObject {
         config.applicationNameForUserAgent = ""
         self.configuration = config
 
-        // 恢复上次退出时打开着的标签页；没有记录才开起始页
+        // 恢复上次退出时打开着的标签页；没有记录才开起始页。
+        // 恢复的标签只记网址不加载，只加载选中的那个——全加载会卡半天（Safari 也是懒恢复）。
         if let saved = TabStateStore.load(profileID: profile.id), !saved.urls.isEmpty {
             var created: [TabSession] = []
-            for u in saved.urls { created.append(newTab(url: u)) }
+            for u in saved.urls { created.append(newTabDeferred(url: u)) }
             let idx = min(max(saved.selected, 0), created.count - 1)
             selectedTabID = created[idx].id
+            if let pending = created[idx].pendingURL {
+                created[idx].pendingURL = nil
+                load(pending, in: created[idx])
+            }
         } else {
             newTab(url: profile.startURL)
         }
@@ -250,7 +278,7 @@ final class BrowserSession: ObservableObject {
         var urls: [String] = []
         var selected = 0
         for tab in tabs {
-            guard let u = tab.webView.url?.absoluteString,
+            guard let u = tab.webView.url?.absoluteString ?? tab.pendingURL,
                   !u.isEmpty, u != "about:blank" else { continue }
             if tab.id == selectedTabID { selected = urls.count }
             urls.append(u)
@@ -287,6 +315,30 @@ final class BrowserSession: ObservableObject {
         if let url, !url.isEmpty { load(url, in: tab) }
         persistTabs()
         return tab
+    }
+
+    /// 只建标签不加载（恢复专用）：记下网址，切过去时才加载。
+    @discardableResult
+    func newTabDeferred(url: String) -> TabSession {
+        let tab = TabSession(configuration: configuration)
+        tab.webView.customUserAgent = profile.userAgent
+        tab.webView.navigationDelegate = TabNavigationProxy.shared
+        tab.webView.uiDelegate = TabNavigationProxy.shared
+        TabNavigationProxy.shared.register(tab: tab, acceptLanguage: acceptLanguage, formStore: formStore)
+        tab.pendingURL = url
+        tab.urlText = url
+        tabs.append(tab)
+        return tab
+    }
+
+    /// 选中标签；没加载过的这时才加载。
+    func select(_ tab: TabSession) {
+        selectedTabID = tab.id
+        if let pending = tab.pendingURL {
+            tab.pendingURL = nil
+            load(pending, in: tab)
+        }
+        persistTabs()
     }
 
     func closeTab(_ tab: TabSession) {
@@ -557,3 +609,5 @@ struct WebViewContainer: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
+
+

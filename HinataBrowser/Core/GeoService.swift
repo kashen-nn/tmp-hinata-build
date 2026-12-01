@@ -209,3 +209,51 @@ enum GeoService {
         return out
     }
 }
+
+extension GeoService {
+    // MARK: 代理测试（照 Octo：填完代理能立刻测通不通）
+
+    /// 用指定代理发一次请求，返回出口 IP 与国家；失败返回原因。
+    static func testProxy(type: ProxyType, host: String, port: Int,
+                          user: String, pass: String) async -> String {
+        guard type != .none, !host.isEmpty, port > 0 else { return "先把代理填好" }
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 10
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        var dict: [String: Any] = [:]
+        switch type {
+        case .http:
+            dict[kCFNetworkProxiesHTTPEnable as String] = true
+            dict[kCFNetworkProxiesHTTPProxy as String] = host
+            dict[kCFNetworkProxiesHTTPPort as String] = port
+            dict[kCFNetworkProxiesHTTPSEnable as String] = true
+            dict[kCFNetworkProxiesHTTPSProxy as String] = host
+            dict[kCFNetworkProxiesHTTPSPort as String] = port
+        case .socks5:
+            dict[kCFNetworkProxiesSOCKSEnable as String] = true
+            dict[kCFNetworkProxiesSOCKSProxy as String] = host
+            dict[kCFNetworkProxiesSOCKSPort as String] = port
+        case .none:
+            break
+        }
+        cfg.connectionProxyDictionary = dict
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            let (data, resp) = try await session.data(
+                from: URL(string: "https://ipapi.co/json/")!)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                return "失败：HTTP \(code)"
+            }
+            struct R: Decodable { let ip: String?; let country_code: String?; let city: String? }
+            let r = try JSONDecoder().decode(R.self, from: data)
+            let ip = r.ip ?? "?"
+            let cc = r.country_code ?? ""
+            let city = r.city ?? ""
+            return "通：出口 \(ip)" + (cc.isEmpty ? "" : " · \(cc)") + (city.isEmpty ? "" : " · \(city)")
+        } catch {
+            return "失败：\(error.localizedDescription)"
+        }
+    }
+}
