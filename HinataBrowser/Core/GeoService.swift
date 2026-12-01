@@ -1,5 +1,20 @@
 import Foundation
 
+/// 出口定位结果。v3.0 原稿遗漏了这个类型定义（6 个文件引用、仓库里没有定义），
+/// 导致云构建 17 处 "cannot find type 'GeoResult' in scope"。字段按各引用点实际
+/// 读写补齐（ip/countryCode/city/timezoneID/language/latitude/longitude/isp），
+/// 全部带默认值以满足 GeoResult() 无参构造。
+struct GeoResult: Equatable {
+    var ip: String = ""
+    var countryCode: String = ""
+    var city: String = ""
+    var timezoneID: String = ""
+    var language: String = ""
+    var latitude: Double? = nil
+    var longitude: Double? = nil
+    var isp: String = ""
+}
+
 /// 出口 IP 定位：让时区/语言/地理坐标与代理出口一致。
 ///
 /// 重要实现说明：
