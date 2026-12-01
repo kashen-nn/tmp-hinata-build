@@ -27,14 +27,18 @@ final class SyncService: ObservableObject {
     }
 
     func refreshStatus() {
-        let available = FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
-        if !available {
+        if !cloudAvailable {
             statusText = "iCloud 不可用（未登录或未开启 iCloud Drive）"
         } else if isEnabled {
             statusText = "已开启"
         } else {
             statusText = "已关闭"
         }
+    }
+
+    /// iCloud 容器是否可用
+    var cloudAvailable: Bool {
+        FileManager.default.url(forUbiquityContainerIdentifier: nil) != nil
     }
 
     func setEnabled(_ on: Bool, store: ProfileStore) {

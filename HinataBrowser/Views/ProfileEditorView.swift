@@ -9,6 +9,7 @@ struct ProfileEditorView: View {
     @State var profile: BrowserProfile
     var onSave: (BrowserProfile) -> Void
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: ProfileStore
 
     @State private var proxyLine = ""
     @State private var tagInput = ""
@@ -29,13 +30,12 @@ struct ProfileEditorView: View {
     ]
 
     var body: some View {
-        Form {
-            Section("基本") {
+        Form {            Section("基本") {
                 TextField("环境名称", text: $profile.name)
                 TextField("分组", text: $profile.group)
                 TextField("启动页", text: $profile.startURL)
                     .keyboardType(.URL)
-                    .autocapitalization(.none)
+                    .textInputAutocapitalization(.never)
                 TextField("备注", text: $profile.notes, axis: .vertical)
                     .lineLimit(2...4)
             }
@@ -79,6 +79,8 @@ struct ProfileEditorView: View {
             }
 
             Section {
+                Toggle("Canvas / WebGL 噪声", isOn: $profile.canvasNoise)
+                Toggle("AudioContext 噪声", isOn: $profile.audioNoise)
                 Toggle("硬化属性描述符", isOn: $profile.hardenDescriptors)
                 Picker("WebRTC", selection: $profile.webrtcMode) {
                     Text("按 IP 替换").tag("altered")
@@ -92,32 +94,22 @@ struct ProfileEditorView: View {
                     .font(.caption2)
             }
 
-            if !profile.consistencyIssues.isEmpty {
-                Section("自洽性检查") {
-                    ForEach(profile.consistencyIssues, id: \.self) { issue in
-                        Label(issue, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
-            }
-
             Section {
                 Picker("类型", selection: $profile.proxyType) {
                     ForEach(ProxyType.allCases) { Text($0.rawValue).tag($0) }
                 }
                 if profile.proxyType != .none {
                     TextField("主机", text: $profile.proxyHost)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
                     TextField("端口", value: $profile.proxyPort, format: .number)
                         .keyboardType(.numberPad)
                     TextField("账号（可空）", text: $profile.proxyUser)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
                     SecureField("密码（可空）", text: $profile.proxyPass)
                 }
                 HStack {
                     TextField("粘贴一行代理快速填入", text: $proxyLine)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
                     Button("填入") {
                         if profile.parseProxyLine(proxyLine) { proxyLine = "" }
                     }
@@ -177,19 +169,11 @@ struct ProfileEditorView: View {
     }
 
     /// 一键生成一套自洽指纹：
-    /// 机型随机、语言与时区配对、屏幕参数跟随机型。
+    /// 走统一的 regenerateAsNewDevice，机型/语言/时区成对生成，
+    /// 且会避开已有环境的「机型 + 语言」组合。
     private func randomize() {
-        let preset = DevicePreset.all.randomElement()!
-        profile.applyPreset(preset)
-        let pairs: [(String, String)] = [
-            ("ja-JP", "Asia/Tokyo"), ("en-US", "America/New_York"),
-            ("en-GB", "Europe/London"), ("ko-KR", "Asia/Seoul"),
-            ("de-DE", "Europe/Berlin"), ("fr-FR", "Europe/Paris"),
-            ("es-ES", "Europe/Madrid"), ("th-TH", "Asia/Bangkok"),
-            ("vi-VN", "Asia/Ho_Chi_Minh"), ("id-ID", "Asia/Jakarta")
-        ]
-        let pick = pairs.randomElement()!
-        profile.language = pick.0
-        profile.timezoneID = pick.1
+        // 换新 UUID 才能拿到不同的组合（种子来自 UUID）
+        profile.id = UUID()
+        profile.regenerateAsNewDevice(existing: store.profiles)
     }
 }

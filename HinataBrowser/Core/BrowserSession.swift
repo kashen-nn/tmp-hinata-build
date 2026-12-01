@@ -1,42 +1,12 @@
 import SwiftUI
 import WebKit
-import Network
 import Combine
-
-// MARK: - 表单快照（原生侧存储）
-
-/// Holds the latest form-submit snapshot, delivered by the injected
-/// script through a WKScriptMessageHandler and stored ONLY on the native
-/// side. (v1/v2 kept it in a page-visible JS global that included
-/// password fields — any script on the page could read it.)
-final class FormSnapshotStore {
-    var latest: [String: Any]? = nil
-
-    func consume() -> [String: Any]? {
-        defer { latest = nil }
-        return latest
-    }
-}
-
-final class FormMessageHandler: NSObject, WKScriptMessageHandler {
-    let store: FormSnapshotStore
-    init(store: FormSnapshotStore) { self.store = store }
-
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage) {
-        guard let json = message.body as? String,
-              let data = json.data(using: .utf8),
-              let form = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        else { return }
-        store.latest = form
-    }
-}
 
 // MARK: - 单个标签页
 
 /// 一个标签页是一个独立 WKWebView，但**共享**同一 WebViewConfiguration
 /// 里的 WKWebsiteDataStore —— 所以同环境的多个标签页 Cookie/存储互通，
-/// 跨环境完全隔离。这也正是桌面浏览器的行为。
+/// 跨环境完全隔离。
 @MainActor
 final class TabSession: ObservableObject, Identifiable {
     let id = UUID()
@@ -50,7 +20,7 @@ final class TabSession: ObservableObject, Identifiable {
     @Published var errorText: String? = nil
 
     private var observations: [NSKeyValueObservation] = []
-    private var errorObservers: [NSObjectProtocol] = []
+    private var errorObserver: NSObjectProtocol?
 
     init(configuration: WKWebViewConfiguration) {
         let wv = WKWebView(frame: .zero, configuration: configuration)
@@ -87,8 +57,7 @@ final class TabSession: ObservableObject, Identifiable {
             Task { @MainActor in self?.estimatedProgress = wv.estimatedProgress }
         })
 
-        // 加载失败时给出可读提示（代理不通是最常见原因）
-        let errObs = NotificationCenter.default.addObserver(
+        errorObserver = NotificationCenter.default.addObserver(
             forName: .hinataLoadError, object: nil, queue: .main
         ) { [weak self] note in
             guard let source = note.userInfo?["source"] as? WKWebView,
@@ -96,31 +65,31 @@ final class TabSession: ObservableObject, Identifiable {
                   let error = note.object as? Error else { return }
             Task { @MainActor in
                 let ns = error as NSError
-                // 取消类错误不提示
                 guard ns.code != NSURLErrorCancelled else { return }
                 self?.errorText = Self.humanize(ns)
             }
         }
-        errorObservers.append(errObs)
     }
 
     deinit {
-        for o in errorObservers { NotificationCenter.default.removeObserver(o) }
+        if let errorObserver {
+            NotificationCenter.default.removeObserver(errorObserver)
+        }
     }
 
     private static func humanize(_ error: NSError) -> String {
         switch error.code {
         case NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost:
-            return "连不上服务器 · 代理可能不通或已失效"
+            return "连不上服务器"
         case NSURLErrorTimedOut:
-            return "连接超时 · 检查代理节点是否可用"
+            return "连接超时"
         case NSURLErrorNotConnectedToInternet:
             return "设备网络不通"
         case NSURLErrorSecureConnectionFailed,
              NSURLErrorServerCertificateUntrusted:
-            return "TLS 握手失败 · 代理可能在做证书拦截"
+            return "TLS 握手失败"
         case NSURLErrorNetworkConnectionLost:
-            return "连接中断 · 代理链路不稳定"
+            return "连接中断"
         default:
             return "加载失败（\(error.code)）"
         }
@@ -130,16 +99,23 @@ final class TabSession: ObservableObject, Identifiable {
 // MARK: - 环境会话（多标签）
 
 /// 一个环境的所有标签页。所有标签共享：
-///  - 同一个 WKWebsiteDataStore(forIdentifier: profile.id)
+///  - 同一个 WKWebsiteDataStore(forIdentifier: profile.id)  ← 真正生效的隔离层
 ///  - 同一套指纹注入脚本
 ///  - 同一个 User-Agent
-///  - 同一个代理配置
+///
+/// ⚠️ 关于代理：WKWebView 在 iOS 上 **不支持** 按实例配置代理。
+///   WKWebsiteDataStore.proxyConfigurations 在 iOS 上被系统忽略。
+///   （iOS 17+ 真正生效的是 URLSessionConfiguration.proxyConfigurations，
+///     但 WebView 不走它；Octo 的做法是 native 层 URLSession 走代理取页 + TLS 改写。）
+///   因此本 App 的代理字段仅用于：
+///    - 记录用途（导出/导入、团队交接）
+///    - 提示用户配合系统级代理或"分组后的专用网络"
+///   真实 IP 隔离请使用 iOS 系统设置里的 Wi-Fi 代理，或按环境切换 VPN。
 @MainActor
 final class BrowserSession: ObservableObject {
     let profile: BrowserProfile
     let geo: GeoResult?
     let configuration: WKWebViewConfiguration
-    let formStore = FormSnapshotStore()
 
     @Published var tabs: [TabSession] = []
     @Published var selectedTabID: UUID? = nil
@@ -150,32 +126,8 @@ final class BrowserSession: ObservableObject {
         self.geo = geo
 
         let config = WKWebViewConfiguration()
-        let store = WKWebsiteDataStore(forIdentifier: profile.id)
-
-        // 代理挂在该环境专属的 dataStore 上：该环境所有标签页都走它
-        if profile.proxyType != .none,
-           !profile.proxyHost.isEmpty,
-           profile.proxyPort > 0,
-           let port = NWEndpoint.Port(rawValue: UInt16(clamping: profile.proxyPort)) {
-            let endpoint = NWEndpoint.hostPort(
-                host: NWEndpoint.Host(profile.proxyHost), port: port)
-            var proxy: ProxyConfiguration
-            switch profile.proxyType {
-            case .socks5:
-                proxy = ProxyConfiguration(socksv5Proxy: endpoint)
-            case .http, .none:
-                proxy = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: nil)
-            }
-            if !profile.proxyUser.isEmpty {
-                proxy.applyCredential(username: profile.proxyUser, password: profile.proxyPass)
-            }
-            // 代理挂了直接打不开页面，绝不静默直连泄漏真实 IP
-            proxy.allowFailover = false
-            store.proxyConfigurations = [proxy]
-        }
-        config.websiteDataStore = store
-
-        config.userContentController.add(FormMessageHandler(store: formStore), name: "hbForm")
+        // 每个环境独立的数据容器：Cookie / localStorage / IndexedDB / 缓存全隔离
+        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: profile.id)
 
         // 指纹脚本：每条标签页都会注入（同一份配置，天然一致）
         let script = WKUserScript(
@@ -184,10 +136,15 @@ final class BrowserSession: ObservableObject {
             forMainFrameOnly: false)
         config.userContentController.addUserScript(script)
 
-        // UA 是配置级，所有标签页统一
-        config.applicationNameForUserAgent = ""
-        self.configuration = config
+        // allowInlineMediaPlayback 让部分站点的视频/登录流程更接近 Safari
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
 
+        self.configuration = config
+    }
+
+    /// 创建后必须调用一次：建首个标签页并开始加载
+    func start() {
         newTab(url: profile.startURL)
     }
 
@@ -205,7 +162,7 @@ final class BrowserSession: ObservableObject {
         tab.webView.customUserAgent = profile.userAgent
         tab.webView.navigationDelegate = TabNavigationProxy.shared
         tab.webView.uiDelegate = TabNavigationProxy.shared
-        TabNavigationProxy.shared.register(tab: tab, acceptLanguage: acceptLanguage, formStore: formStore)
+        TabNavigationProxy.shared.register(webView: tab.webView, acceptLanguage: acceptLanguage)
         tabs.append(tab)
         selectedTabID = tab.id
         if let url, !url.isEmpty { load(url, in: tab) }
@@ -213,7 +170,7 @@ final class BrowserSession: ObservableObject {
     }
 
     func closeTab(_ tab: TabSession) {
-        TabNavigationProxy.shared.unregister(tab: tab)
+        TabNavigationProxy.shared.unregister(webView: tab.webView)
         tabs.removeAll { $0.id == tab.id }
         tab.webView.stopLoading()
         tab.webView.removeFromSuperview()
@@ -224,8 +181,10 @@ final class BrowserSession: ObservableObject {
     }
 
     func closeAll() {
-        for t in tabs { TabNavigationProxy.shared.unregister(tab: t) }
-        tabs.forEach { $0.webView.stopLoading() }
+        for t in tabs {
+            TabNavigationProxy.shared.unregister(webView: t.webView)
+            t.webView.stopLoading()
+        }
         tabs = []
         newTab(url: "about:blank")
     }
@@ -236,8 +195,11 @@ final class BrowserSession: ObservableObject {
         guard let target = tab ?? selectedTab else { return }
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return }
-        if !text.hasPrefix("http://") && !text.hasPrefix("https://")
-            && !text.hasPrefix("about:") && !text.hasPrefix("file:") {
+        if text == "about:blank" || text.hasPrefix("about:") || text.hasPrefix("file:") {
+            if let url = URL(string: text) { target.webView.load(URLRequest(url: url)) }
+            return
+        }
+        if !text.hasPrefix("http://") && !text.hasPrefix("https://") {
             if text.contains(".") && !text.contains(" ") {
                 text = "https://" + text
             } else {
@@ -263,7 +225,7 @@ final class BrowserSession: ObservableObject {
         newTab(url: profile.startURL)
     }
 
-    /// 指纹检测页（对标 Octo 的内置检测）
+    /// 指纹检测页入口（对标 Octo 的内置检测）
     static let detectorURLs: [(String, String)] = [
         ("ip.sb 查出口 IP", "https://ip.sb"),
         ("BrowserScan 指纹检测", "https://www.browserscan.net/"),
@@ -278,46 +240,25 @@ final class BrowserSession: ObservableObject {
 // MARK: - 导航代理
 
 /// WKWebView 的 navigationDelegate 只能有一个，多标签页需要转发。
-/// 这个单例维护 tab -> 协调器的映射，同时负责 Accept-Language 强制对齐。
 final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     static let shared = TabNavigationProxy()
 
-    private var acceptLanguages: [UUID: String] = [:]
-    private var formStores: [UUID: FormSnapshotStore] = [:]
-    private var tabIDs: [ObjectIdentifier: UUID] = [:]
+    private var acceptLanguages: [ObjectIdentifier: String] = [:]
 
-    func register(tab: TabSession, acceptLanguage: String, formStore: FormSnapshotStore) {
-        // Keyed by the WEBVIEW: decidePolicy only ever sees the webView,
-        // so the lookup key must be ObjectIdentifier(webView). (v2 keyed
-        // by the TabSession object — the lookup never matched and the
-        // whole Accept-Language enforcement silently never ran.)
-        let key = ObjectIdentifier(tab.webView)
-        tabIDs[key] = tab.id
-        acceptLanguages[tab.id] = acceptLanguage
-        formStores[tab.id] = formStore
+    func register(webView: WKWebView, acceptLanguage: String) {
+        acceptLanguages[ObjectIdentifier(webView)] = acceptLanguage
     }
 
-    func unregister(tab: TabSession) {
-        let key = ObjectIdentifier(tab.webView)
-        if let id = tabIDs[key] {
-            acceptLanguages.removeValue(forKey: id)
-            formStores.removeValue(forKey: id)
-        }
-        tabIDs.removeValue(forKey: key)
-    }
-
-    private func formStore(for webView: WKWebView) -> FormSnapshotStore? {
-        guard let id = tabIDs[ObjectIdentifier(webView)] else { return nil }
-        return formStores[id]
+    func unregister(webView: WKWebView) {
+        acceptLanguages.removeValue(forKey: ObjectIdentifier(webView))
     }
 
     private func language(for webView: WKWebView) -> String? {
-        guard let id = tabIDs[ObjectIdentifier(webView)] else { return nil }
-        return acceptLanguages[id]
+        acceptLanguages[ObjectIdentifier(webView)]
     }
 
-    // MARK: 导航策略
+    // MARK: 导航策略：强制 Accept-Language 对齐
 
     func webView(_ webView: WKWebView,
                  decidePolicyFor navigationAction: WKNavigationAction,
@@ -344,30 +285,24 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
             return
         }
 
-        // POST：WebKit 不暴露 body，读注入脚本留下的快照原样重发，字段一份不少
+        // POST：WebKit 不暴露 body，读注入脚本留下的快照原样重发
         guard method == "POST" else {
             decisionHandler(.allow)
             return
         }
-        // Snapshot lives on the native side (posted by the injected
-        // script at submit time via WKScriptMessageHandler). It must be
-        // fresh, file-free, and its form action must match this
-        // navigation's URL, so a snapshot from a different form on the
-        // same page is never replayed to the wrong endpoint.
-        let store = formStore(for: webView)
-        guard let form = store?.latest,
-              (form["hasFile"] as? Bool) == false,
-              let ts = (form["ts"] as? NSNumber)?.doubleValue,
-              Date().timeIntervalSince1970 * 1000 - ts < 15000,
-              let rawFields = form["fields"] as? [[Any]],
-              Self.actionMatches(form["action"] as? String, url)
-        else {
-            decisionHandler(.allow)
-            return
-        }
-        _ = store?.consume()
         let pageURL = webView.url
-        do {
+        webView.evaluateJavaScript("JSON.stringify(window.__hbForm || null)") { result, _ in
+            guard let json = result as? String,
+                  let data = json.data(using: .utf8),
+                  let form = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  (form["hasFile"] as? Bool) == false,
+                  let ts = (form["ts"] as? NSNumber)?.doubleValue,
+                  Date().timeIntervalSince1970 * 1000 - ts < 15000,
+                  let rawFields = form["fields"] as? [[Any]]
+            else {
+                decisionHandler(.allow)
+                return
+            }
             let fields: [(String, String)] = rawFields.compactMap { pair in
                 guard pair.count == 2,
                       let k = pair[0] as? String,
@@ -407,29 +342,6 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    /// The snapshot belongs to this navigation only when the form's
-    /// action URL is the URL being navigated to (same scheme, host, port
-    /// and path; the query may legitimately differ). An empty or
-    /// unparseable action means the form submitted to its own page,
-    /// which the freshness check already constrains.
-    private static func actionMatches(_ action: String?, _ url: URL) -> Bool {
-        guard let action, !action.isEmpty,
-              let a = URL(string: action),
-              let ah = a.host, let uh = url.host else { return true }
-        return ah == uh
-            && (a.scheme ?? "") == (url.scheme ?? "")
-            && (a.port ?? defaultPort(a.scheme)) == (url.port ?? defaultPort(url.scheme))
-            && a.path == url.path
-    }
-
-    private static func defaultPort(_ scheme: String?) -> Int? {
-        switch scheme {
-        case "https": return 443
-        case "http": return 80
-        default: return nil
-        }
-    }
-
     private static func formEncode(_ s: String) -> String {
         let allowed = CharacterSet(
             charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._*")
@@ -442,12 +354,11 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        // 让新窗口进入新标签页
         NotificationCenter.default.post(
             name: .hinataOpenNewTab,
             object: nil,
             userInfo: ["url": navigationAction.request.url?.absoluteString ?? "",
-                       "source": webView])
+                       "owner": webView])
         return nil
     }
 

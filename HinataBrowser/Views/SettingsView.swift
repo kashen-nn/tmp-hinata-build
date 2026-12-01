@@ -64,7 +64,8 @@ struct SettingsView: View {
                             let av = UIActivityViewController(
                                 activityItems: [url], applicationActivities: nil)
                             if let scene = UIApplication.shared.connectedScenes
-                                .first as? UIWindowScene,
+                                .compactMap({ $0 as? UIWindowScene })
+                                .first(where: { $0.activationState == .foregroundActive }),
                                let root = scene.keyWindow?.rootViewController {
                                 root.present(av, animated: true)
                             }

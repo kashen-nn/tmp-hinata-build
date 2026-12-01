@@ -7,42 +7,45 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		E6FC88E6B43648BAADBB652F /* BrowserSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A06AF911593C4AF8815F5123 /* BrowserSession.swift */; };
-		61A87184036942A4BC945D16 /* GeoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAC11E6F2A604A328769C405 /* GeoService.swift */; };
-		3F0CA77D61F149D7B4C8B81B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35354D81DCC2456B88F8B48D /* Models.swift */; };
-		D4C0D892FF14492B85C60753 /* ProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D475EA5BA8D5464C9532CB7D /* ProfileStore.swift */; };
-		2CC76F110FC64D7C9D621898 /* FingerprintScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CBDC475B66C4D7FB226A45F /* FingerprintScript.swift */; };
-		E679DC63EBB94745992AFF30 /* HinataBrowserApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D21EEEAC363D4E4DB53DFB31 /* HinataBrowserApp.swift */; };
-		A519E37CF4ED4F8BBAAD2F5A /* AutoIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607E468D87B241B08919EAA0 /* AutoIntents.swift */; };
-		1E4CDFB3A58E4B839A2711AA /* AutomationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29A6391DDF1A453DBBBAAFB3 /* AutomationRouter.swift */; };
-		CFB7909219A742D5A481497A /* SyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 955E779D7D3544FB825D62C9 /* SyncService.swift */; };
-		B0303E678F924203BD253D7D /* BatchPlansView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89B591277DF4CA0B50030DB /* BatchPlansView.swift */; };
-		66D5594304354041B2E09C66 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF50E09B8A3F4A90BBBF35B4 /* BrowserView.swift */; };
-		711BD29C2621418D975A19C7 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D63823309B6E4AABA9C6CC15 /* ContentView.swift */; };
-		CBBFE8BE3EC749218C5BB5F5 /* ProfileEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F73DF018164194AE0EDC08 /* ProfileEditorView.swift */; };
-		109CE3E3E0824ACE9A3BCC8E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A5E8F574D424B99B90D1B66 /* SettingsView.swift */; };
+		A00000000000000000000001 /* HinataBrowserApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* HinataBrowserApp.swift */; };
+		A00000000000000000000002 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* Models.swift */; };
+		A00000000000000000000003 /* ProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* ProfileStore.swift */; };
+		A00000000000000000000004 /* BrowserSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* BrowserSession.swift */; };
+		A00000000000000000000005 /* GeoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* GeoService.swift */; };
+		A00000000000000000000006 /* FingerprintScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* FingerprintScript.swift */; };
+		A00000000000000000000007 /* AutoIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* AutoIntents.swift */; };
+		A00000000000000000000008 /* AutomationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* AutomationRouter.swift */; };
+		A00000000000000000000009 /* SyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000009 /* SyncService.swift */; };
+		A00000000000000000000010 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000010 /* ContentView.swift */; };
+		A00000000000000000000011 /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000011 /* BrowserView.swift */; };
+		A00000000000000000000012 /* ProfileEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000012 /* ProfileEditorView.swift */; };
+		A00000000000000000000013 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* SettingsView.swift */; };
+		A00000000000000000000014 /* BatchPlansView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000014 /* BatchPlansView.swift */; };
+		A00000000000000000000015 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000015 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		A06AF911593C4AF8815F5123 /* BrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSession.swift; sourceTree = "<group>"; };
-		EAC11E6F2A604A328769C405 /* GeoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoService.swift; sourceTree = "<group>"; };
-		35354D81DCC2456B88F8B48D /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
-		D475EA5BA8D5464C9532CB7D /* ProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileStore.swift; sourceTree = "<group>"; };
-		5CBDC475B66C4D7FB226A45F /* FingerprintScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FingerprintScript.swift; sourceTree = "<group>"; };
-		D21EEEAC363D4E4DB53DFB31 /* HinataBrowserApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HinataBrowserApp.swift; sourceTree = "<group>"; };
-		607E468D87B241B08919EAA0 /* AutoIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoIntents.swift; sourceTree = "<group>"; };
-		29A6391DDF1A453DBBBAAFB3 /* AutomationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationRouter.swift; sourceTree = "<group>"; };
-		955E779D7D3544FB825D62C9 /* SyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncService.swift; sourceTree = "<group>"; };
-		A89B591277DF4CA0B50030DB /* BatchPlansView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchPlansView.swift; sourceTree = "<group>"; };
-		DF50E09B8A3F4A90BBBF35B4 /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
-		D63823309B6E4AABA9C6CC15 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		A1F73DF018164194AE0EDC08 /* ProfileEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileEditorView.swift; sourceTree = "<group>"; };
-		0A5E8F574D424B99B90D1B66 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		CD0C908AB0344E4195A4C304 /* HinataBrowser.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HinataBrowser.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B00000000000000000000001 /* HinataBrowserApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HinataBrowserApp.swift; sourceTree = "<group>"; };
+		B00000000000000000000002 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		B00000000000000000000003 /* ProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileStore.swift; sourceTree = "<group>"; };
+		B00000000000000000000004 /* BrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSession.swift; sourceTree = "<group>"; };
+		B00000000000000000000005 /* GeoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoService.swift; sourceTree = "<group>"; };
+		B00000000000000000000006 /* FingerprintScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FingerprintScript.swift; sourceTree = "<group>"; };
+		B00000000000000000000007 /* AutoIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoIntents.swift; sourceTree = "<group>"; };
+		B00000000000000000000008 /* AutomationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationRouter.swift; sourceTree = "<group>"; };
+		B00000000000000000000009 /* SyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncService.swift; sourceTree = "<group>"; };
+		B00000000000000000000010 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B00000000000000000000011 /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
+		B00000000000000000000012 /* ProfileEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileEditorView.swift; sourceTree = "<group>"; };
+		B00000000000000000000013 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		B00000000000000000000014 /* BatchPlansView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchPlansView.swift; sourceTree = "<group>"; };
+		B00000000000000000000015 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B00000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00000000000000000000017 /* HinataBrowser.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HinataBrowser.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		EDC165C6B87648A3A31B6006 = {
+		C00000000000000000000004 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -52,71 +55,73 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		9B636FFA61CD473CA48B36C5 = {
+		C00000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
-				89EF5218B82249089C6A1B56 /* HinataBrowser */,
-				30B01DA42A0745FA9F66BA4F /* Products */,
+				C00000000000000000000005 /* HinataBrowser */,
+				C00000000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		30B01DA42A0745FA9F66BA4F /* Products */ = {
+		C00000000000000000000005 /* HinataBrowser */ = {
 			isa = PBXGroup;
 			children = (
-				CD0C908AB0344E4195A4C304 /* HinataBrowser.app */,
-			);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		89EF5218B82249089C6A1B56 /* HinataBrowser */ = {
-			isa = PBXGroup;
-			children = (
-				D21EEEAC363D4E4DB53DFB31 /* HinataBrowserApp.swift */,
-				D3BE79AD6AFE4548A33F5EBB /* Core */,
-				0CECDD0B6E164610983F78EB /* Fingerprint */,
-				38F5D296BE8C4B528A485F5F /* Views */,
-				1820E33CB3724E018DBFA5A7 /* Services */,
+				B00000000000000000000001 /* HinataBrowserApp.swift */,
+				C00000000000000000000007 /* Core */,
+				C00000000000000000000008 /* Fingerprint */,
+				C00000000000000000000009 /* Views */,
+				C00000000000000000000011 /* Services */,
+				B00000000000000000000015 /* Assets.xcassets */,
+				B00000000000000000000016 /* Info.plist */,
 			);
 			path = HinataBrowser;
 			sourceTree = "<group>";
 		};
-		D3BE79AD6AFE4548A33F5EBB /* Core */ = {
+		C00000000000000000000006 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A06AF911593C4AF8815F5123 /* BrowserSession.swift */,
-				EAC11E6F2A604A328769C405 /* GeoService.swift */,
-				35354D81DCC2456B88F8B48D /* Models.swift */,
-				D475EA5BA8D5464C9532CB7D /* ProfileStore.swift */,
+				B00000000000000000000017 /* HinataBrowser.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000007 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				B00000000000000000000002 /* Models.swift */,
+				B00000000000000000000003 /* ProfileStore.swift */,
+				B00000000000000000000004 /* BrowserSession.swift */,
+				B00000000000000000000005 /* GeoService.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
 		};
-		0CECDD0B6E164610983F78EB /* Fingerprint */ = {
+		C00000000000000000000008 /* Fingerprint */ = {
 			isa = PBXGroup;
 			children = (
-				5CBDC475B66C4D7FB226A45F /* FingerprintScript.swift */,
+				B00000000000000000000006 /* FingerprintScript.swift */,
 			);
 			path = Fingerprint;
 			sourceTree = "<group>";
 		};
-		38F5D296BE8C4B528A485F5F /* Views */ = {
+		C00000000000000000000009 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				A89B591277DF4CA0B50030DB /* BatchPlansView.swift */,
-				DF50E09B8A3F4A90BBBF35B4 /* BrowserView.swift */,
-				D63823309B6E4AABA9C6CC15 /* ContentView.swift */,
-				A1F73DF018164194AE0EDC08 /* ProfileEditorView.swift */,
-				0A5E8F574D424B99B90D1B66 /* SettingsView.swift */,
+				B00000000000000000000010 /* ContentView.swift */,
+				B00000000000000000000011 /* BrowserView.swift */,
+				B00000000000000000000012 /* ProfileEditorView.swift */,
+				B00000000000000000000013 /* SettingsView.swift */,
+				B00000000000000000000014 /* BatchPlansView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
 		};
-		1820E33CB3724E018DBFA5A7 /* Services */ = {
+		C00000000000000000000011 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-				607E468D87B241B08919EAA0 /* AutoIntents.swift */,
-				29A6391DDF1A453DBBBAAFB3 /* AutomationRouter.swift */,
-				955E779D7D3544FB825D62C9 /* SyncService.swift */,
+				B00000000000000000000007 /* AutoIntents.swift */,
+				B00000000000000000000008 /* AutomationRouter.swift */,
+				B00000000000000000000009 /* SyncService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -124,13 +129,13 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		97FE66247CEE4DA09B45D231 /* HinataBrowser */ = {
+		D00000000000000000000001 /* HinataBrowser */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 2ABC7C87FE1E40E78283B920;
+			buildConfigurationList = E00000000000000000000002 /* Build configuration list for PBXNativeTarget "HinataBrowser" */;
 			buildPhases = (
-				1E1DC9E37D534C15BF3E89DD /* Sources */,
-				EDC165C6B87648A3A31B6006 /* Frameworks */,
-				511B72735F13452597A2FFA6 /* Resources */,
+				C00000000000000000000003 /* Sources */,
+				C00000000000000000000004 /* Frameworks */,
+				C00000000000000000000002 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -138,25 +143,25 @@
 			);
 			name = HinataBrowser;
 			productName = HinataBrowser;
-			productReference = CD0C908AB0344E4195A4C304 /* HinataBrowser.app */;
+			productReference = B00000000000000000000017 /* HinataBrowser.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		69019149F070471F954CBBC8 /* Project object */ = {
+		D00000000000000000000002 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
-					97FE66247CEE4DA09B45D231 = {
+					D00000000000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
 					};
 				};
 			};
-			buildConfigurationList = 6862453D5AA143448B83636B;
+			buildConfigurationList = E00000000000000000000001 /* Build configuration list for PBXProject "HinataBrowser" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -164,117 +169,120 @@
 				en,
 				Base,
 			);
-			mainGroup = 9B636FFA61CD473CA48B36C5;
-			productRefGroup = 30B01DA42A0745FA9F66BA4F /* Products */;
+			mainGroup = C00000000000000000000001;
+			productRefGroup = C00000000000000000000006 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				97FE66247CEE4DA09B45D231 /* HinataBrowser */,
+				D00000000000000000000001 /* HinataBrowser */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		511B72735F13452597A2FFA6 = {
+		C00000000000000000000002 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A00000000000000000000015 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		1E1DC9E37D534C15BF3E89DD = {
+		C00000000000000000000003 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E6FC88E6B43648BAADBB652F /* BrowserSession.swift in Sources */,
-				61A87184036942A4BC945D16 /* GeoService.swift in Sources */,
-				3F0CA77D61F149D7B4C8B81B /* Models.swift in Sources */,
-				D4C0D892FF14492B85C60753 /* ProfileStore.swift in Sources */,
-				2CC76F110FC64D7C9D621898 /* FingerprintScript.swift in Sources */,
-				E679DC63EBB94745992AFF30 /* HinataBrowserApp.swift in Sources */,
-				A519E37CF4ED4F8BBAAD2F5A /* AutoIntents.swift in Sources */,
-				1E4CDFB3A58E4B839A2711AA /* AutomationRouter.swift in Sources */,
-				CFB7909219A742D5A481497A /* SyncService.swift in Sources */,
-				B0303E678F924203BD253D7D /* BatchPlansView.swift in Sources */,
-				66D5594304354041B2E09C66 /* BrowserView.swift in Sources */,
-				711BD29C2621418D975A19C7 /* ContentView.swift in Sources */,
-				CBBFE8BE3EC749218C5BB5F5 /* ProfileEditorView.swift in Sources */,
-				109CE3E3E0824ACE9A3BCC8E /* SettingsView.swift in Sources */,
+				A00000000000000000000001 /* HinataBrowserApp.swift in Sources */,
+				A00000000000000000000002 /* Models.swift in Sources */,
+				A00000000000000000000003 /* ProfileStore.swift in Sources */,
+				A00000000000000000000004 /* BrowserSession.swift in Sources */,
+				A00000000000000000000005 /* GeoService.swift in Sources */,
+				A00000000000000000000006 /* FingerprintScript.swift in Sources */,
+				A00000000000000000000007 /* AutoIntents.swift in Sources */,
+				A00000000000000000000008 /* AutomationRouter.swift in Sources */,
+				A00000000000000000000009 /* SyncService.swift in Sources */,
+				A00000000000000000000010 /* ContentView.swift in Sources */,
+				A00000000000000000000011 /* BrowserView.swift in Sources */,
+				A00000000000000000000012 /* ProfileEditorView.swift in Sources */,
+				A00000000000000000000013 /* SettingsView.swift in Sources */,
+				A00000000000000000000014 /* BatchPlansView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		7CA6569E72BA4D91AD573D15 /* Debug */ = {
+		F00000000000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
-				ENABLE_BITCODE = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				ONLY_ACTIVE_ARCH = YES;
-				DEBUG_INFORMATION_FORMAT = dwarf;
 			};
 			name = Debug;
 		};
-		85D4E618A8B34C9CA30A8EE2 /* Release */ = {
+		F00000000000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
-				ENABLE_BITCODE = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
-		E2E75DE367B94280A42D0F1E /* Debug */ = {
+		F00000000000000000000003 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				INFOPLIST_FILE = HinataBrowser/Info.plist;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "HinataBrowser/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.hinata.browser;
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hinata.browser";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
 		};
-		5ECC85AA5B7F4B6C9D6813E9 /* Release */ = {
+		F00000000000000000000004 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				INFOPLIST_FILE = HinataBrowser/Info.plist;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "HinataBrowser/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.hinata.browser;
+				MARKETING_VERSION = 2.1;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hinata.browser";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -284,25 +292,25 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		6862453D5AA143448B83636B /* Build configuration list */ = {
+		E00000000000000000000001 /* Build configuration list for PBXProject "HinataBrowser" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				7CA6569E72BA4D91AD573D15 /* Debug */,
-				85D4E618A8B34C9CA30A8EE2 /* Release */,
+				F00000000000000000000001 /* Debug */,
+				F00000000000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		2ABC7C87FE1E40E78283B920 /* Build configuration list */ = {
+		E00000000000000000000002 /* Build configuration list for PBXNativeTarget "HinataBrowser" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				E2E75DE367B94280A42D0F1E /* Debug */,
-				5ECC85AA5B7F4B6C9D6813E9 /* Release */,
+				F00000000000000000000003 /* Debug */,
+				F00000000000000000000004 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 69019149F070471F954CBBC8 /* Project object */;
+	rootObject = D00000000000000000000002 /* Project object */;
 }
