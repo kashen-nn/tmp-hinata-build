@@ -29,6 +29,10 @@ struct ProfileEditorView: View {
     ]
 
     var body: some View {
+        // 必须自己包 NavigationStack：本视图是从 sheet 弹出的，
+        // 外层没有导航栏时 .toolbar 的「取消/保存」根本不会渲染，
+        // 之前用户新建环境时找不到保存按钮就是这个原因。
+        NavigationStack {
         Form {
             Section("基本") {
                 TextField("环境名称", text: $profile.name)
@@ -173,6 +177,7 @@ struct ProfileEditorView: View {
                 }
                 .fontWeight(.semibold)
             }
+        }
         }
     }
 
