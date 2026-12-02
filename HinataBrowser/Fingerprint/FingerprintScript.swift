@@ -900,7 +900,16 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
         let safe = language
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-        return ";(() => {\nconst LOC = \"" + safe + "\";\n" + suiteUtils + "\n" + languageDriver + "\n})();"
+        // Worker 作用域里没有 WKUserScript：把语言层源码（带 worker shim）
+        // 作为字符串交给页面侧的 Worker 钩子，由它前置进每个经典 Worker。
+        let plain = "const LOC = \"" + safe + "\";\n" + suiteUtils + "\n" + languageDriver
+        let workerSrc = "var window = (typeof window !== \"undefined\") ? window : self;\n" + plain + "\n"
+        var workerLiteral = "\"\""
+        if let data = try? JSONEncoder().encode(workerSrc),
+           let encoded = String(data: data, encoding: .utf8) {
+            workerLiteral = encoded
+        }
+        return ";(() => {\nconst LOC = \"" + safe + "\";\nconst __HB_WORKER_SRC = " + workerLiteral + ";\n" + suiteUtils + "\n" + languageDriver + "\n" + workerHook + "\n})();"
     }
 
     private static let languageDriver = #"""
@@ -1036,6 +1045,9 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
             __installed = true;
           } catch (e) {}
           if (!__installed) { try { Function.prototype.toString = __toStringHook; } catch (e) {} }
+          // Let later layers in the same script (the Worker coverage hook)
+          // register their own wrappers with the same camouflage.
+          try { Object.defineProperty(__toStringHook, "__hbReg", { value: __reg, configurable: true }); } catch (e) {}
         } catch (e) {}
         """#
 
@@ -1080,4 +1092,60 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
           }
         } catch (e) {}
         """#
+
+    private static let workerHook = #"""
+        // Worker coverage — appended to the language layer, runs in page scope
+        // after the Intl driver. WKUserScript never executes inside a Worker,
+        // so this hook prepends the language layer (__HB_WORKER_SRC, in scope)
+        // to every classic worker the page creates: blob workers are combined
+        // into a new Blob ([layer, originalBlob]); URL workers get a bootstrap
+        // that runs the layer and then importScripts the original script.
+        try {
+          if (typeof Worker === "function" && typeof __HB_WORKER_SRC === "string" && __HB_WORKER_SRC) {
+            var __OrigWorker = Worker;
+            var __blobRegistry = new Map();
+            var __origCOU = URL.createObjectURL.bind(URL);
+            var __hbCOU = null;
+            try {
+              __hbCOU = function (obj) {
+                var u = __origCOU(obj);
+                try { if (obj instanceof Blob) __blobRegistry.set(u, obj); } catch (e) {}
+                return u;
+              };
+              try { __hbCOU.toString = function () { return "function createObjectURL() { [native code] }"; }; } catch (e) {}
+              URL.createObjectURL = __hbCOU;
+            } catch (e) {}
+            var __HBWorker = function (url, opts) {
+              try {
+                if (opts && opts.type === "module") return new __OrigWorker(url, opts);
+                if (typeof url === "string" && __blobRegistry.has(url)) {
+                  var combined = new Blob([__HB_WORKER_SRC + "\n", __blobRegistry.get(url)], { type: "text/javascript" });
+                  return new __OrigWorker(__origCOU(combined), opts);
+                }
+                var abs = new URL(String(url), location.href).href;
+                var boot = __HB_WORKER_SRC + "\ntry{importScripts(" + JSON.stringify(abs) + ");}catch(e){}";
+                return new __OrigWorker(__origCOU(new Blob([boot], { type: "text/javascript" })), opts);
+              } catch (e) { return new __OrigWorker(url, opts); }
+            };
+            try { __HBWorker.prototype = __OrigWorker.prototype; } catch (e) {}
+            try { Object.defineProperty(__HBWorker, "name", { value: "Worker" }); } catch (e) {}
+            try { Object.defineProperty(__HBWorker, "length", { value: 1 }); } catch (e) {}
+            try { __HBWorker.toString = function () { return "function Worker() { [native code] }"; }; } catch (e) {}
+            try {
+              var __regFn = Function.prototype.toString.__hbReg;
+              if (typeof __regFn === "function") {
+                __regFn(__HBWorker, "function Worker() { [native code] }");
+                if (__hbCOU) __regFn(__hbCOU, "function createObjectURL() { [native code] }");
+              }
+            } catch (e) {}
+            var __wInstalled = false;
+            try {
+              Object.defineProperty(window, "Worker", { value: __HBWorker, writable: true, configurable: true });
+              __wInstalled = true;
+            } catch (e) {}
+            if (!__wInstalled) { try { window.Worker = __HBWorker; } catch (e) {} }
+          }
+        } catch (e) {}
+        """#
 }
+
