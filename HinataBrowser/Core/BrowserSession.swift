@@ -217,6 +217,12 @@ final class BrowserSession: ObservableObject {
         self.geo = geo
 
         let config = WKWebViewConfiguration()
+        // 每环境独立进程池：WebKit 的网页进程在启动时定下请求头语言
+        // （Accept-Language 取进程启动时的 AppleLanguages），默认共享
+        // 进程池会跨环境复用旧进程——真机实证：东京环境开过之后，
+        // 加拿大环境的请求头语言还停在日语。独立池保证每环境新进程，
+        // 读到本环境刚写好的语言。
+        config.processPool = WKProcessPool()
         let store = WKWebsiteDataStore(forIdentifier: profile.id)
 
         // 代理挂在该环境专属的 dataStore 上：该环境所有标签页都走它
