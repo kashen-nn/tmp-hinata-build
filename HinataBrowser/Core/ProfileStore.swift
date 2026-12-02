@@ -24,6 +24,7 @@ final class ProfileStore: ObservableObject {
 
     private var isLoading = false
     private let localFileURL: URL
+    private let backupFileURL: URL
     private let cloudFileURL: URL?
     private var cloudObserver: Any?
 
@@ -34,6 +35,7 @@ final class ProfileStore: ObservableObject {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         localFileURL = base.appendingPathComponent("profiles.json")
+        backupFileURL = base.appendingPathComponent("profiles.backup.json")
 
         // iCloud Drive 容器（需在 Capabilities 里开启 iCloud Documents）
         if let ubiquity = FileManager.default.url(forUbiquityContainerIdentifier: nil) {
@@ -61,11 +63,26 @@ final class ProfileStore: ObservableObject {
 
     // MARK: - 本地读写
 
+    /// 容错解码：整表解码失败时逐条解，坏一条只丢一条，
+    /// 不再出现「一个环境数据异常 = 全部环境消失」。
+    static func decodeProfiles(from data: Data) -> [BrowserProfile]? {
+        if let decoded = try? JSONDecoder().decode([BrowserProfile].self, from: data) {
+            return decoded
+        }
+        guard let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return nil
+        }
+        return raw.compactMap { obj in
+            guard let d = try? JSONSerialization.data(withJSONObject: obj) else { return nil }
+            return try? JSONDecoder().decode(BrowserProfile.self, from: d)
+        }
+    }
+
     private func load() {
         isLoading = true
         defer { isLoading = false }
         guard let data = try? Data(contentsOf: localFileURL),
-              let decoded = try? JSONDecoder().decode([BrowserProfile].self, from: data) else {
+              let decoded = Self.decodeProfiles(from: data) else {
             profiles = []
             return
         }
@@ -77,6 +94,10 @@ final class ProfileStore: ObservableObject {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(profiles) else { return }
+        // 覆盖前先把旧文件存一份备份：万一新数据有问题，还有上一版可恢复。
+        if let existing = try? Data(contentsOf: localFileURL), !existing.isEmpty {
+            try? existing.write(to: backupFileURL, options: [.atomic])
+        }
         // profiles 里有代理密码：本地文件开完整数据保护，锁屏时不可读。
         try? data.write(to: localFileURL, options: [.atomic, .completeFileProtection])
         localRevision += 1
@@ -97,7 +118,7 @@ final class ProfileStore: ObservableObject {
     func mergeFromCloud() {
         guard let url = cloudFileURL,
               let data = try? Data(contentsOf: url),
-              let remote = try? JSONDecoder().decode([BrowserProfile].self, from: data) else { return }
+              let remote = Self.decodeProfiles(from: data) else { return }
 
         var byID = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
         for r in remote {

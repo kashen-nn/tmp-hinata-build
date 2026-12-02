@@ -95,7 +95,9 @@ final class TabSession: ObservableObject, Identifiable {
         observations.append(webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
             Task { @MainActor in
                 guard let url = wv.url else { return }
-                if self?.urlText.isEmpty != false || wv.isLoading == false {
+                // 只在加载完成后同步地址栏：加载中途的跳转会不断改 URL，
+                // 恒真条件会把用户正在输入的内容盖掉。
+                if wv.isLoading == false {
                     self?.urlText = url.absoluteString
                 }
             }
@@ -295,18 +297,19 @@ final class BrowserSession: ObservableObject {
     /// 把当前标签页网址存下来，供下次打开本环境时恢复。
     /// 空白页不存；一个可存的都没有就清掉记录（下次开起始页）。
     func persistTabs() {
-        var urls: [String] = []
-        var selected = 0
+        // 按标签 id 定位选中索引：被跳过的标签不再让后面的索引整体错位，
+        // 恢复时停在退出前看的那个标签上。
+        var entries: [(id: UUID, url: String)] = []
         for tab in tabs {
             guard let u = tab.webView.url?.absoluteString ?? tab.pendingURL,
                   !u.isEmpty, u != "about:blank" else { continue }
-            if tab.id == selectedTabID { selected = urls.count }
-            urls.append(u)
+            entries.append((tab.id, u))
         }
-        if urls.isEmpty {
+        if entries.isEmpty {
             TabStateStore.clear(profileID: profile.id)
         } else {
-            TabStateStore.save(profileID: profile.id, urls: urls, selected: selected)
+            let selected = entries.firstIndex { $0.id == selectedTabID } ?? 0
+            TabStateStore.save(profileID: profile.id, urls: entries.map { $0.url }, selected: selected)
         }
     }
 
@@ -416,7 +419,9 @@ final class BrowserSession: ObservableObject {
         await store.removeData(ofTypes: types, modifiedSince: Date(timeIntervalSince1970: 0))
         TabStateStore.clear(profileID: profile.id)
         closeAll()
-        newTab(url: profile.startURL)
+        // closeAll 内部已新建一个空白标签，把起始页装进它即可，
+        // 不再多建一个（此前清完数据会多出一个空白标签）。
+        if let tab = selectedTab { load(profile.startURL, in: tab) }
     }
 
     /// 指纹检测页（对标 Octo 的内置检测）
@@ -452,6 +457,10 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
         tabIDs[key] = tab.id
         acceptLanguages[tab.id] = acceptLanguage
         formStores[tab.id] = formStore
+    }
+
+    func unregisterAll(_ tabs: [TabSession]) {
+        for t in tabs { unregister(tab: t) }
     }
 
     func unregister(tab: TabSession) {

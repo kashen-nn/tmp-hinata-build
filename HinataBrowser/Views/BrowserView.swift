@@ -12,6 +12,7 @@ struct BrowserView: View {
     @State private var geoLine = ""
     @State private var resolving = true
     @State private var geoFailed = false
+    @State private var newTabObserver: NSObjectProtocol? = nil
 
     var body: some View {
         Group {
@@ -22,10 +23,24 @@ struct BrowserView: View {
             }
         }
         .task {
-            if session == nil && resolving { await resolveAndOpen() }
+            if session == nil && resolving {
+                await resolveAndOpen()
+                // 定位流程被打断且没开成会话：落到失败界面给重试入口，
+                // 不再无限转圈（此前 resolving 永不置 false，重试分支是死代码）。
+                if session == nil { resolving = false; geoFailed = true }
+            }
         }
         .onDisappear {
             session?.persistTabs()
+            // 注销新标签通知观察者并清掉本会话在导航代理里的登记：
+            // 此前从不注销，关掉的环境会一直占内存，还会在后台响应
+            // 其他环境的 target=_blank 链接、偷偷加载页面。
+            if let newTabObserver {
+                NotificationCenter.default.removeObserver(newTabObserver)
+            }
+            if let session {
+                TabNavigationProxy.shared.unregisterAll(session.tabs)
+            }
         }
     }
 
@@ -79,6 +94,14 @@ struct BrowserView: View {
                 // 只刷新缓存和已存环境（onResolved 里写回），下次打开就是新出口的设置。
                 // 不再当场重建会话——那会把正在加载的页面全部推倒重来，开窗卡半天。
                 GeoService.saveGeo(fresh, for: profile)
+                var effective = profile
+                if !fresh.timezoneID.isEmpty { effective.timezoneID = fresh.timezoneID }
+                if let m = profile.languagesManual?.first, !m.isEmpty {
+                    effective.language = m
+                } else if !fresh.language.isEmpty {
+                    effective.language = fresh.language
+                }
+                onResolved(effective, fresh)
             }
             return
         }
@@ -139,8 +162,8 @@ struct BrowserView: View {
         }
         let s = BrowserSession(profile: effective, geo: geo)
         session = s
-        // target=_blank 与新窗口请求
-        NotificationCenter.default.addObserver(
+        // target=_blank 与新窗口请求（令牌存下来，关窗时在 onDisappear 注销）
+        newTabObserver = NotificationCenter.default.addObserver(
             forName: .hinataOpenNewTab, object: nil, queue: .main
         ) { note in
             guard let url = note.userInfo?["url"] as? String, !url.isEmpty else { return }

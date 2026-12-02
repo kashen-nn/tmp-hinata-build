@@ -320,6 +320,7 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
 extension BrowserProfile {
     enum CodingKeys: String, CodingKey {
         case id, name, group, notes, tags, startURL, presetID, userAgent, platform, language,
+             languagesManual, locale,
              timezoneID, screenWidth, screenHeight, devicePixelRatio,
              hardwareConcurrency, deviceMemory, webGLVendor, webGLRenderer,
              canvasNoise, audioNoise, webrtcMode, hardenDescriptors, blockWebRTC,
@@ -341,6 +342,8 @@ extension BrowserProfile {
         userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent) ?? d.userAgent
         platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? d.platform
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? d.language
+        languagesManual = try c.decodeIfPresent([String].self, forKey: .languagesManual) ?? nil
+        locale = try c.decodeIfPresent(String.self, forKey: .locale) ?? nil
         timezoneID = try c.decodeIfPresent(String.self, forKey: .timezoneID) ?? d.timezoneID
         screenWidth = try c.decodeIfPresent(Int.self, forKey: .screenWidth) ?? d.screenWidth
         screenHeight = try c.decodeIfPresent(Int.self, forKey: .screenHeight) ?? d.screenHeight

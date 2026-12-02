@@ -101,6 +101,13 @@ struct ContentView: View {
                 guard let req else { return }
                 consume(req)
             }
+            .onChange(of: appRouter.openedProfile) { _, p in
+                // 批量打开：当前环境关掉后，自动接着开队列里的下一个，
+                // 不再只开第一个、其余静默丢失。
+                if p == nil, let next = automation.popNext() {
+                    consume(next)
+                }
+            }
         }
     }
 

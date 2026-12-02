@@ -147,7 +147,13 @@ struct ProfileEditorView: View {
                     TextField("粘贴一行代理快速填入", text: $proxyLine)
                         .autocapitalization(.none)
                     Button("填入") {
-                        if profile.parseProxyLine(proxyLine) { proxyLine = "" }
+                        if profile.parseProxyLine(proxyLine) {
+                            proxyLine = ""
+                            proxyTestResult = nil
+                        } else {
+                            // 此前失败时什么都不发生，用户分不清是没点上还是格式错
+                            proxyTestResult = "没识别出来：检查一下代理行的格式再试"
+                        }
                     }
                     .disabled(proxyLine.isEmpty)
                 }

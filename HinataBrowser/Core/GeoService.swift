@@ -128,8 +128,12 @@ enum GeoService {
     private static func cacheKey(_ id: UUID) -> String { "hinata.geo." + id.uuidString }
 
     static func cachedGeo(for profile: BrowserProfile) -> GeoResult? {
-        guard let data = UserDefaults.standard.data(forKey: cacheKey(profile.id)) else { return nil }
-        return try? JSONDecoder().decode(GeoResult.self, from: data)
+        guard let data = UserDefaults.standard.data(forKey: cacheKey(profile.id)),
+              let geo = try? JSONDecoder().decode(GeoResult.self, from: data) else { return nil }
+        // 超过 TTL 的缓存按没有处理：换了出口国家再进来必须重新定位，
+        // 不能整场用旧国家的语言/时区（Octo 的 resolver 同样是 300 秒 TTL）。
+        guard Date().timeIntervalSince(geo.fetchedAt) <= cacheTTL else { return nil }
+        return geo
     }
 
     /// Octo 的 PublicIPResolver 缓存 TTL 为 300 秒（反编译实证）；

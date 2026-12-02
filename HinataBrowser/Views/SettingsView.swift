@@ -8,6 +8,15 @@ struct SettingsView: View {
 
     @State private var toast: String? = nil
 
+    /// 提示胶囊 2.2 秒后自动消失（此前赋值后从不清除，会一直挂在底部）。
+    private func showToast(_ text: String) {
+        toast = text
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            if toast == text { toast = nil }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -31,7 +40,7 @@ struct SettingsView: View {
 
                     Button {
                         sync.syncNow(store: store)
-                        toast = "已从 iCloud 合并最新配置"
+                        showToast("已从 iCloud 合并最新配置")
                     } label: {
                         Label("立即同步", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -63,10 +72,17 @@ struct SettingsView: View {
                             try? data.write(to: url)
                             let av = UIActivityViewController(
                                 activityItems: [url], applicationActivities: nil)
-                            if let scene = UIApplication.shared.connectedScenes
-                                .first as? UIWindowScene,
-                               let root = scene.keyWindow?.rootViewController {
-                                root.present(av, animated: true)
+                            // 必须从最上层已呈现的控制器上弹：直接挂在
+                            // rootViewController 上会被正在显示的设置页
+                            // sheet 拒绝（点了没反应）。scene 也要挑前台的。
+                            let scenes = UIApplication.shared.connectedScenes
+                                .compactMap { $0 as? UIWindowScene }
+                            let scene = scenes.first { $0.activationState == .foregroundActive }
+                                ?? scenes.first
+                            if let root = scene?.keyWindow?.rootViewController {
+                                var top = root
+                                while let presented = top.presentedViewController { top = presented }
+                                top.present(av, animated: true)
                             }
                         }
                     } label: {
