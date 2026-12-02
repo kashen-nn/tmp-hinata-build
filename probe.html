@@ -36,5 +36,24 @@ try {
   };
   document.body.appendChild(f);
 } catch (e) { line('iframe', 'ERR ' + e.message); }
+try {
+  function hdrEcho(tag, fetcher) {
+    fetcher('https://httpbin.org/get').then(function (r) { return r.json(); }).then(function (j) {
+      line(tag, (j.headers && (j.headers['Accept-Language'] || j.headers['accept-language'])) || 'NONE');
+    }).catch(function () {
+      fetcher('https://postman-echo.com/get').then(function (r) { return r.json(); }).then(function (j) {
+        line(tag, (j.headers && j.headers['accept-language']) || 'NONE');
+      }).catch(function (e) { line(tag, 'ERR ' + e.message); });
+    });
+  }
+  hdrEcho('page.hdr.acceptLanguage', function (u) { return fetch(u, { cache: 'no-store' }); });
+  var wsrc = "onmessage=function(){fetch('https://httpbin.org/get',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){postMessage(j.headers['Accept-Language']||'NONE')}).catch(function(e){postMessage('ERR '+e.message)})}";
+  var w2 = new Worker(URL.createObjectURL(new Blob([wsrc], { type: 'text/javascript' })));
+  var done2 = false;
+  w2.onmessage = function (e) { done2 = true; line('worker.hdr.acceptLanguage', e.data); };
+  w2.onerror = function () { if (!done2) line('worker.hdr.acceptLanguage', 'ERROR'); };
+  setTimeout(function () { if (!done2) line('worker.hdr.acceptLanguage', 'TIMEOUT'); }, 8000);
+  w2.postMessage('go');
+} catch (e) { line('hdr', 'ERR ' + e.message); }
 </script>
 </body></html>
