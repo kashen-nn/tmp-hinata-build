@@ -119,8 +119,6 @@ struct BrowserView: View {
     private func openSession(with effective: BrowserProfile, geo: GeoResult?) {
         // 系统级语言对齐（best-effort）：WebKit 的默认倾向与之一致
         let short = String(effective.language.prefix(2))
-        UserDefaults.standard.set([effective.language, short, "en-US"], forKey: "AppleLanguages")
-        UserDefaults.standard.set(effective.language, forKey: "AppleLocale")
 
         if let geo {
             let city = geo.city.isEmpty ? "" : " · \(geo.city)"

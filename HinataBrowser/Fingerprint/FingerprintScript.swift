@@ -23,9 +23,16 @@ enum FingerprintScript {
     }
 
     private static func config(for profile: BrowserProfile, geo: GeoResult?) -> [String: Any] {
-        let short = String(profile.language.prefix(2))
-        var languages = [profile.language]
-        if short.count == 2, short != profile.language { languages.append(short) }
+        // 语言列表优先用出口定位的完整列表（ipapi languages 字段，
+        // 照 Octo PublicIPResolver）；没有定位结果时回退环境自带语言。
+        var languages: [String]
+        if let gl = geo?.languages, !gl.isEmpty {
+            languages = gl
+        } else {
+            let short = String(profile.language.prefix(2))
+            languages = [profile.language]
+            if short.count == 2, short != profile.language { languages.append(short) }
+        }
 
         var cfg: [String: Any] = [
             "languages": languages,

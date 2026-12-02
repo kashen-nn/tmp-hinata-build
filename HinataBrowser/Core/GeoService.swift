@@ -7,6 +7,8 @@ struct GeoResult: Equatable, Codable {
     var city: String = ""
     var timezoneID: String = ""
     var language: String = ""
+    var languages: [String] = []
+    var fetchedAt: Date = Date(timeIntervalSince1970: 0)
     var latitude: Double? = nil
     var longitude: Double? = nil
     var isp: String = ""
@@ -20,17 +22,6 @@ struct GeoResult: Equatable, Codable {
 ///  - 查询请求强制走该环境自己的代理，拿到的一定是出口侧信息
 enum GeoService {
 
-    private static let countryLanguage: [String: String] = [
-        "JP": "ja-JP", "US": "en-US", "GB": "en-GB", "CA": "en-CA",
-        "CN": "zh-CN", "TW": "zh-TW", "HK": "zh-HK", "SG": "en-SG",
-        "KR": "ko-KR", "DE": "de-DE", "FR": "fr-FR", "ES": "es-ES",
-        "MX": "es-MX", "BR": "pt-BR", "PT": "pt-PT", "IT": "it-IT",
-        "NL": "nl-NL", "AU": "en-AU", "NZ": "en-NZ", "IN": "en-IN",
-        "TH": "th-TH", "VN": "vi-VN", "ID": "id-ID", "MY": "ms-MY",
-        "PH": "en-PH", "RU": "ru-RU", "TR": "tr-TR", "PL": "pl-PL",
-        "SE": "sv-SE", "FI": "fi-FI", "DK": "da-DK", "NO": "nb-NO",
-        "CH": "de-CH", "AT": "de-AT", "BE": "nl-BE", "IE": "en-IE"
-    ]
 
     // MARK: - 会话
 
@@ -61,66 +52,16 @@ enum GeoService {
         return URLSession(configuration: config)
     }
 
-    // MARK: - 语言推断
+    // MARK: - 解析（照 Octo 3.2.0 的 PublicIPResolver 反编译实证）
 
-    static func languageTag(primary: String, countryCode: String) -> String {
-        let p = primary.trimmingCharacters(in: .whitespaces)
-        let cc = countryCode.uppercased()
-        if p.contains("-") { return p }
-        if !p.isEmpty, cc.count == 2 {
-            // 英语国家要保留国家码，不能都塌缩成 en-US
-            return "\(p)-\(cc)"
-        }
-        if !p.isEmpty { return p }
-        return countryLanguage[cc] ?? ""
-    }
-
-    // MARK: - 解析
-
+    /// 单源顺序查询：ipapi.co 主查，失败才回退 ifconfig.co；
+    /// 查询走环境自己的代理（makeSession），结果即该环境的出口信息。
+    /// 语言用 ipapi 返回的 languages 字段（逗号分隔的国家语言列表）；
+    /// ifconfig 没有 languages 字段，回退时语言留空（沿用环境已存值）。
     static func resolve(for profile: BrowserProfile) async -> GeoResult? {
-        // 三个源全部等回来，按国家码多数表决后才采用。
-        // 旧实现谁先回用谁：单个源把出口国家定错（真机实测：加拿大/澳洲
-        // 出口被定成 VN），错误语言就被缓存并写回环境，之后一直错。
-        // 现在至少两个源国家一致才采用；无多数宁可不用（沿用环境已存值）。
         let session = makeSession(for: profile)
-        let results: [GeoResult] = await withTaskGroup(of: GeoResult?.self) { group in
-            group.addTask { await queryIpApiCo(session: session) }
-            group.addTask { await queryIpInfo(session: session) }
-            group.addTask { await queryIpApiCom(session: session) }
-            var acc: [GeoResult] = []
-            for await r in group {
-                if let r { acc.append(r) }
-            }
-            return acc
-        }
-        guard !results.isEmpty else { return nil }
-        if results.count == 1 { return results[0] }
-        var counts: [String: Int] = [:]
-        for r in results where !r.countryCode.isEmpty {
-            counts[r.countryCode, default: 0] += 1
-        }
-        guard let winner = counts.max(by: { $0.value < $1.value }),
-              winner.value >= 2 else { return nil }
-        return results.first { $0.countryCode == winner.key }
-    }
-
-    // MARK: - 定位缓存（重进环境秒开）
-
-    private static func cacheKey(_ id: UUID) -> String { "hinata.geo." + id.uuidString }
-
-    static func cachedGeo(for profile: BrowserProfile) -> GeoResult? {
-        guard let data = UserDefaults.standard.data(forKey: cacheKey(profile.id)) else { return nil }
-        return try? JSONDecoder().decode(GeoResult.self, from: data)
-    }
-
-    static func saveGeo(_ geo: GeoResult, for profile: BrowserProfile) {
-        if let data = try? JSONEncoder().encode(geo) {
-            UserDefaults.standard.set(data, forKey: cacheKey(profile.id))
-        }
-    }
-
-    static func clearCache(for id: UUID) {
-        UserDefaults.standard.removeObject(forKey: cacheKey(id))
+        if let r = await queryIpApiCo(session: session) { return r }
+        return await queryIfconfig(session: session)
     }
 
     private struct IpApiCo: Decodable {
@@ -136,19 +77,20 @@ enum GeoService {
 
     private static func queryIpApiCo(session: URLSession) async -> GeoResult? {
         guard let url = URL(string: "https://ipapi.co/json/"),
-              let (data, _) = try? await session.data(from: url),
+              let (data, resp) = try? await session.data(from: url),
+              (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
               let r = try? JSONDecoder().decode(IpApiCo.self, from: data),
               !(r.ip ?? "").isEmpty else { return nil }
-        let cc = (r.country_code ?? "").uppercased()
         var out = GeoResult()
         out.ip = r.ip ?? ""
-        out.countryCode = cc
+        out.countryCode = (r.country_code ?? "").uppercased()
         out.city = r.city ?? ""
         out.timezoneID = r.timezone ?? ""
-        // 语言只按出口国家查表定（Octo 式：语言是环境自己的字段，
-        // 由国家决定）。ipapi.co 的 languages 字段是它自家库的值，
-        // 实测能给出与出口国家对不上的语言，绝不能拿它定语言。
-        out.language = countryLanguage[cc] ?? ""
+        out.languages = (r.languages ?? "")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        out.language = out.languages.first ?? ""
         out.latitude = r.latitude
         out.longitude = r.longitude
         out.isp = r.org ?? ""
@@ -156,67 +98,56 @@ enum GeoService {
         return out
     }
 
-    private struct IpInfo: Decodable {
+    private struct Ifconfig: Decodable {
         var ip: String?
-        var country: String?
+        var country_iso: String?
         var city: String?
-        var timezone: String?
-        var loc: String?
-        var org: String?
+        var time_zone: String?
+        var asn_org: String?
     }
 
-    private static func queryIpInfo(session: URLSession) async -> GeoResult? {
-        guard let url = URL(string: "https://ipinfo.io/json"),
-              let (data, _) = try? await session.data(from: url),
-              let r = try? JSONDecoder().decode(IpInfo.self, from: data),
+    private static func queryIfconfig(session: URLSession) async -> GeoResult? {
+        guard let url = URL(string: "https://ifconfig.co/json"),
+              let (data, resp) = try? await session.data(from: url),
+              (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
+              let r = try? JSONDecoder().decode(Ifconfig.self, from: data),
               !(r.ip ?? "").isEmpty else { return nil }
-        let cc = (r.country ?? "").uppercased()
         var out = GeoResult()
         out.ip = r.ip ?? ""
-        out.countryCode = cc
+        out.countryCode = (r.country_iso ?? "").uppercased()
         out.city = r.city ?? ""
-        out.timezoneID = r.timezone ?? ""
-        out.language = countryLanguage[cc] ?? ""
-        out.isp = r.org ?? ""
-        if let loc = r.loc {
-            let parts = loc.split(separator: ",").map(String.init)
-            if parts.count == 2 {
-                out.latitude = Double(parts[0])
-                out.longitude = Double(parts[1])
-            }
+        out.timezoneID = r.time_zone ?? ""
+        out.isp = r.asn_org ?? ""
+        // ifconfig 无 languages：语言留空，调用方沿用环境已存语言
+        guard !out.timezoneID.isEmpty else { return nil }
+        return out
+    }
+
+    // MARK: - 定位缓存（重进环境秒开）
+
+    private static func cacheKey(_ id: UUID) -> String { "hinata.geo." + id.uuidString }
+
+    static func cachedGeo(for profile: BrowserProfile) -> GeoResult? {
+        guard let data = UserDefaults.standard.data(forKey: cacheKey(profile.id)) else { return nil }
+        return try? JSONDecoder().decode(GeoResult.self, from: data)
+    }
+
+    /// Octo 的 PublicIPResolver 缓存 TTL 为 300 秒（反编译实证）；
+    /// 这里存入时打时间戳，缓存新旧以此为准。
+    static let cacheTTL: TimeInterval = 300
+
+    static func saveGeo(_ geo: GeoResult, for profile: BrowserProfile) {
+        var geo = geo
+        geo.fetchedAt = Date()
+        if let data = try? JSONEncoder().encode(geo) {
+            UserDefaults.standard.set(data, forKey: cacheKey(profile.id))
         }
-        guard !out.timezoneID.isEmpty || !out.language.isEmpty else { return nil }
-        return out
     }
 
-    private struct IpApiCom: Decodable {
-        var status: String?
-        var countryCode: String?
-        var city: String?
-        var timezone: String?
-        var lat: Double?
-        var lon: Double?
-        var query: String?
-        var isp: String?
+    static func clearCache(for id: UUID) {
+        UserDefaults.standard.removeObject(forKey: cacheKey(id))
     }
 
-    private static func queryIpApiCom(session: URLSession) async -> GeoResult? {
-        guard let url = URL(string: "http://ip-api.com/json/?fields=status,countryCode,city,timezone,lat,lon,query,isp"),
-              let (data, _) = try? await session.data(from: url),
-              let r = try? JSONDecoder().decode(IpApiCom.self, from: data),
-              r.status == "success" else { return nil }
-        let cc = (r.countryCode ?? "").uppercased()
-        var out = GeoResult()
-        out.ip = r.query ?? ""
-        out.countryCode = cc
-        out.city = r.city ?? ""
-        out.timezoneID = r.timezone ?? ""
-        out.language = countryLanguage[cc] ?? ""
-        out.latitude = r.lat
-        out.longitude = r.lon
-        out.isp = r.isp ?? ""
-        return out
-    }
 }
 
 extension GeoService {

@@ -6,14 +6,6 @@ struct HinataBrowserApp: App {
     @StateObject private var automation = AutomationRouter.shared
     @Environment(\.scenePhase) private var scenePhase
 
-    init() {
-        // 兜住上次会话的语言，避免页面 JS 用 fetch/XHR 发的请求语言错位
-        if let saved = UserDefaults.standard.string(forKey: "hb.lastLanguage"), !saved.isEmpty {
-            let short = String(saved.prefix(2))
-            UserDefaults.standard.set([saved, short, "en-US"], forKey: "AppleLanguages")
-        }
-    }
-
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -30,3 +22,4 @@ struct HinataBrowserApp: App {
         }
     }
 }
+
