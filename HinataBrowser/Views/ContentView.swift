@@ -29,6 +29,40 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
+                // 每个弹出层挂在各自的锚点视图上：多个 sheet/cover/fileImporter
+                // 叠在同一个视图上时，SwiftUI 会静默吞掉其中几个（点新建没
+                // 反应的根源）。一锚一层，互不干扰。
+                Color.clear.frame(width: 0, height: 0)
+                    .sheet(isPresented: $creating) {
+                        ProfileEditorView(profile: BrowserProfile()) { store.add($0) }
+                    }
+                Color.clear.frame(width: 0, height: 0)
+                    .sheet(item: $editing) { p in
+                        ProfileEditorView(profile: p) { store.update($0) }
+                    }
+                Color.clear.frame(width: 0, height: 0)
+                    .sheet(isPresented: $showSettings) {
+                        SettingsView(store: store, sync: sync)
+                    }
+                Color.clear.frame(width: 0, height: 0)
+                    .sheet(isPresented: $showBatch) {
+                        BatchPlansView(store: store)
+                    }
+                Color.clear.frame(width: 0, height: 0)
+                    .fullScreenCover(item: $appRouter.openedProfile) { p in
+                        BrowserView(profile: p,
+                                    onClose: { appRouter.openedProfile = nil },
+                                    onResolved: { effective, geo in
+                                        if let geo { store.applyExitInfo(geo, to: p.id) }
+                                        store.touch(effective)
+                                    })
+                    }
+                Color.clear.frame(width: 0, height: 0)
+                    .fileImporter(isPresented: $showImporter,
+                                  allowedContentTypes: [.json],
+                                  allowsMultipleSelection: false) { result in
+                        handleImport(result)
+                    }
                 // 玻璃底色：柔和渐变垫在列表后面，行卡片透出磨砂感
                 LinearGradient(colors: [Color.indigo.opacity(0.22), Color.teal.opacity(0.12),
                                         Color.blue.opacity(0.16)],
@@ -62,31 +96,6 @@ struct ContentView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 6)
                 .background(.ultraThinMaterial)
-            }
-            .sheet(isPresented: $creating) {
-                ProfileEditorView(profile: BrowserProfile()) { store.add($0) }
-            }
-            .sheet(item: $editing) { p in
-                ProfileEditorView(profile: p) { store.update($0) }
-            }
-            .sheet(isPresented: $showSettings) {
-                SettingsView(store: store, sync: sync)
-            }
-            .sheet(isPresented: $showBatch) {
-                BatchPlansView(store: store)
-            }
-            .fullScreenCover(item: $appRouter.openedProfile) { p in
-                BrowserView(profile: p,
-                            onClose: { appRouter.openedProfile = nil },
-                            onResolved: { effective, geo in
-                                if let geo { store.applyExitInfo(geo, to: p.id) }
-                                store.touch(effective)
-                            })
-            }
-            .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [.json],
-                          allowsMultipleSelection: false) { result in
-                handleImport(result)
             }
             .onChange(of: automation.pendingOpen) { _, req in
                 guard let req else { return }

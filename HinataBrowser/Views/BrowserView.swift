@@ -431,6 +431,7 @@ struct TabSwitcherView: View {
                 HStack {
                     Button {
                         session.newTab(url: session.profile.startURL)
+                        session.showTabSwitcher = false
                         dismiss()
                     } label: {
                         Image(systemName: "plus")
