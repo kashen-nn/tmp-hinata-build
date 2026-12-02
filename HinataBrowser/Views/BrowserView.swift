@@ -151,10 +151,7 @@ struct BrowserView: View {
             }
 
             VStack(spacing: 8) {
-                floatingHeader(session)
-                    .opacity((session.selectedTab?.chromeCollapsed ?? false) ? 0 : 1)
-                    .offset(y: (session.selectedTab?.chromeCollapsed ?? false) ? -14 : 0)
-                    .allowsHitTesting(!(session.selectedTab?.chromeCollapsed ?? false))
+                // Safari 式：顶部没有任何栏，出口信息收进底部栏的菜单里
                 if let tab = session.selectedTab, let err = tab.errorText {
                     errorBanner(err, session: session, tab: tab)
                 }
@@ -180,51 +177,40 @@ struct BrowserView: View {
         }
     }
 
-    // MARK: 头部
+    // MARK: 菜单（Safari 式：收进底部栏右端的 ··· 里）
 
-    private func floatingHeader(_ session: BrowserSession) -> some View {
-        HStack(spacing: 8) {
-            Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill").font(.title3)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(profile.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(geoLine).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            Menu {
-                Section("指纹检测") {
-                    ForEach(BrowserSession.detectorURLs, id: \.1) { item in
-                        Button(item.0) { session.load(item.1) }
-                    }
-                }
-                Section {
-                    Button {
-                        session.showTabSwitcher = true
-                    } label: {
-                        Label("管理标签页（\(session.tabs.count)）", systemImage: "square.on.square")
-                    }
-                    Button {
-                        session.newTab(url: session.profile.startURL)
-                    } label: {
-                        Label("新建标签页", systemImage: "plus.square")
-                    }
-                }
-                Section {
-                    Button(role: .destructive) {
-                        Task { await session.clearData() }
-                    } label: {
-                        Label("清除本环境全部数据", systemImage: "trash")
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.title3)
+    @ViewBuilder
+    private func safariMenuContent(_ session: BrowserSession) -> some View {
+        Section(profile.name) {
+            Text(geoLine)
+        }
+        Section("指纹检测") {
+            ForEach(BrowserSession.detectorURLs, id: \.1) { item in
+                Button(item.0) { session.load(item.1) }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
+        Section {
+            Button {
+                session.showTabSwitcher = true
+            } label: {
+                Label("管理标签页（\(session.tabs.count)）", systemImage: "square.on.square")
+            }
+            Button {
+                session.newTab(url: session.profile.startURL)
+            } label: {
+                Label("新建标签页", systemImage: "plus.square")
+            }
+        }
+        Section {
+            Button(role: .destructive) {
+                Task { await session.clearData() }
+            } label: {
+                Label("清除本环境全部数据", systemImage: "trash")
+            }
+            Button(role: .destructive, action: onClose) {
+                Label("关闭环境", systemImage: "xmark.circle")
+            }
+        }
     }
 
     private func errorBanner(_ text: String, session: BrowserSession, tab: TabSession) -> some View {
@@ -283,27 +269,30 @@ struct BrowserView: View {
         }
     }
 
+    /// Safari 式展开态：整条底栏是 ONE 颗悬浮玻璃胶囊，
+    /// ‹ › 地址 分享 标签 ··· 全在同一条里，不再拆成几个圆按钮。
     private func expandedBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        HStack(spacing: 10) {
-            // 后退：圆形玻璃按钮（长按 = 前进）
+        HStack(spacing: 2) {
             Button { tab.webView.goBack() } label: {
                 Image(systemName: "chevron.backward")
                     .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                    .frame(width: 38, height: 44)
             }
-            .background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
             .disabled(!tab.canGoBack)
-            .opacity(tab.canGoBack ? 1 : 0.45)
-            .onLongPressGesture(minimumDuration: 0.4) {
-                if tab.canGoForward { tab.webView.goForward() }
-            }
+            .opacity(tab.canGoBack ? 1 : 0.35)
 
-            // 地址栏：悬浮玻璃胶囊，居中显示
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.footnote.weight(.semibold))
+            Button { tab.webView.goForward() } label: {
+                Image(systemName: "chevron.forward")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 38, height: 44)
+            }
+            .disabled(!tab.canGoForward)
+            .opacity(tab.canGoForward ? 1 : 0.35)
+
+            // 地址区：胶囊内嵌的输入区，居中显示（Safari 的样子）
+            HStack(spacing: 6) {
+                Image(systemName: tab.webView.url?.scheme == "https" ? "lock.fill" : "magnifyingglass")
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 TextField("搜索或输入网站", text: Binding(
                     get: { tab.urlText },
@@ -319,31 +308,36 @@ struct BrowserView: View {
 
                 if tab.isLoading {
                     Button { tab.webView.stopLoading() } label: {
-                        Image(systemName: "xmark").font(.footnote.weight(.semibold))
+                        Image(systemName: "xmark").font(.caption.weight(.bold))
                     }
-                } else {
+                } else if tab.webView.url != nil {
                     Button { session.load(tab.urlText, in: tab) } label: {
-                        Image(systemName: "arrow.clockwise").font(.footnote.weight(.semibold))
+                        Image(systemName: "arrow.clockwise").font(.caption.weight(.bold))
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+            .frame(maxWidth: .infinity)
 
-            // 标签页：圆形玻璃按钮 + 数量角标
+            // 分享（Safari 底栏的固定位置之一）
+            if let url = tab.webView.url {
+                ShareLink(item: url) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 44)
+                }
+            }
+
+            // 标签页总览 + 数量
             Button {
                 session.showTabSwitcher = true
             } label: {
                 Image(systemName: "square.on.square")
                     .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                    .frame(width: 38, height: 44)
             }
-            .background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.12), radius: 10, y: 3)
             .overlay(alignment: .topTrailing) {
                 if session.tabs.count > 1 {
                     Text("\(session.tabs.count)")
@@ -351,10 +345,24 @@ struct BrowserView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4).padding(.vertical, 1)
                         .background(Color.accentColor, in: Capsule())
-                        .offset(x: 2, y: -2)
+                        .offset(x: 1, y: 3)
                 }
             }
+
+            // ··· 菜单：环境信息、检测、数据、关闭环境都在这
+            Menu {
+                safariMenuContent(session)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 38, height: 44)
+            }
         }
+        .padding(.horizontal, 6)
+        .frame(height: 52)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(0.14), radius: 12, y: 4)
     }
 }
 
@@ -363,53 +371,76 @@ struct BrowserView: View {
 struct TabSwitcherView: View {
     @ObservedObject var session: BrowserSession
     @Environment(\.dismiss) private var dismiss
+    @State private var tabSearch = ""
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
         GridItem(.flexible(), spacing: 12)
     ]
 
+    private var visibleTabs: [TabSession] {
+        let q = tabSearch.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return session.tabs }
+        return session.tabs.filter {
+            $0.title.lowercased().contains(q)
+                || ($0.webView.url?.host ?? "").lowercased().contains(q)
+                || $0.urlText.lowercased().contains(q)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(session.tabs) { tab in
+                    ForEach(visibleTabs) { tab in
                         tabCard(tab)
                     }
                 }
                 .padding(14)
             }
-            .background(
-                LinearGradient(colors: [Color.indigo.opacity(0.18), Color.teal.opacity(0.10)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .ignoresSafeArea()
-            )
-            .navigationTitle("标签页（\(session.tabs.count)）")
+            // Safari 标签总览是素面模糊底，不要彩色渐变
+            .background(Rectangle().fill(.ultraThinMaterial).ignoresSafeArea())
+            .searchable(text: $tabSearch, prompt: "搜索标签页")
+            .navigationTitle("\(session.tabs.count) 个标签页")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("关闭全部") {
-                        session.closeAll()
-                        dismiss()
-                    }.foregroundStyle(.red)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Menu {
+                        Button(role: .destructive) {
+                            session.closeAll()
+                            dismiss()
+                        } label: {
+                            Label("关闭全部标签页", systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    session.newTab(url: session.profile.startURL)
-                    dismiss()
-                } label: {
-                    Label("新建标签页", systemImage: "plus")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                // Safari 式底部浮条：左 + 新建，右 完成
+                HStack {
+                    Button {
+                        session.newTab(url: session.profile.startURL)
+                        dismiss()
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+                    .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+                    Spacer()
+                    Button("完成") { dismiss() }
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 18)
+                        .frame(height: 44)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
                 }
-                .buttonStyle(.borderedProminent)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(.ultraThinMaterial)
+                .padding(.horizontal, 16).padding(.vertical, 8)
             }
             .onAppear { session.captureAllSnapshots() }
         }

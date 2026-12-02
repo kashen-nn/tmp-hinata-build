@@ -245,6 +245,13 @@ final class BrowserSession: ObservableObject {
 
         config.userContentController.add(FormMessageHandler(store: formStore), name: "hbForm")
 
+        // 语言层先单独注入：与引擎分开执行，引擎中途抛错也波及不到它
+        let langScript = WKUserScript(
+            source: FingerprintScript.languageLayer(language: profile.language),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false)
+        config.userContentController.addUserScript(langScript)
+
         // 指纹脚本：每条标签页都会注入（同一份配置，天然一致）
         let script = WKUserScript(
             source: FingerprintScript.source(for: profile, geo: geo),

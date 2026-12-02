@@ -19,7 +19,7 @@ enum FingerprintScript {
         let cfg = config(for: profile, geo: geo)
         let data = (try? JSONSerialization.data(withJSONObject: cfg, options: [.sortedKeys])) ?? Data()
         let json = String(data: data, encoding: .utf8) ?? "{}"
-        return "globalThis.__FP_CONFIG = " + json + ";\n" + octoEngine + "\n" + formCapture + "\n" + suiteLayer(language: profile.language)
+        return "globalThis.__FP_CONFIG = " + json + ";\n" + octoEngine + "\n" + formCapture
     }
 
     private static func config(for profile: BrowserProfile, geo: GeoResult?) -> [String: Any] {
@@ -78,47 +78,6 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
 
 //# sourceURL=octo://fp
 """#
-
-    // MARK: - 表单提交快照（非指纹面：POST 原样重发的数据来源）
-
-    /// Intl 语言对齐（Octo 引擎没覆盖的部分）：搬入开源项目 Apify fingerprint-suite
-    /// 的 JS 注入层（utils.js 原文 + overrideIntlAPI），让 Intl 在页面没指定语言时
-    /// 默认用环境语言，resolvedOptions().locale 与 navigator.language 一致，
-    /// 不被检测站标红。显式传语言的调用不受影响。
-    private static func suiteLayer(language: String) -> String {
-        let safe = language
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        return ";(() => {\nconst LOC = \"" + safe + "\";\n" + suiteUtils + "\n" + suiteDriver + "\n})();"
-    }
-
-    /// fingerprint-suite 的驱动：先用它的 overrideIntlAPI（代理整个 Intl 对象，
-    /// 无语言参数的调用默认走环境语言）；自检没生效时回退到逐构造器包裹。
-    private static let suiteDriver = #"""
-        try { overrideIntlAPI(LOC); } catch (e) {}
-        try {
-          var __loc = "";
-          try { __loc = new Intl.DateTimeFormat().resolvedOptions().locale || ""; } catch (e) {}
-          if (__loc.indexOf(LOC.slice(0, 2)) !== 0) {
-            var names = ["DateTimeFormat", "NumberFormat", "Collator", "PluralRules", "RelativeTimeFormat", "ListFormat", "DisplayNames", "Segmenter", "DurationFormat"];
-            for (var i = 0; i < names.length; i++) {
-              var k = names[i];
-              var C = Intl[k];
-              if (typeof C !== "function") continue;
-              var W = (function (Ctor) {
-                return function (locales, opts) { return new Ctor(locales === undefined ? LOC : locales, opts); };
-              })(C);
-              Object.setPrototypeOf(W, C);
-              W.prototype = C.prototype;
-              try {
-                Object.defineProperty(W, "name", { value: k });
-                W.toString = function () { return "function " + k + "() { [native code] }"; };
-              } catch (e) {}
-              Intl[k] = W;
-            }
-          }
-        } catch (e) {}
-        """#
 
     /// Apify fingerprint-suite（MIT）的注入工具库原文：overridePropertyWithProxy /
     /// overrideGetterWithProxy / redirectToString 伪装体系与 overrideIntlAPI 等。
@@ -925,6 +884,159 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
                 console.error(e);
             }
         }
+        """#
+
+    // MARK: - 表单提交快照（非指纹面：POST 原样重发的数据来源）
+
+    /// Intl 语言对齐（Octo 引擎没覆盖的部分）：搬入开源项目 Apify fingerprint-suite
+    /// 的 JS 注入层（utils.js 原文 + overrideIntlAPI），让 Intl 在页面没指定语言时
+    /// 默认用环境语言，resolvedOptions().locale 与 navigator.language 一致，
+    /// 不被检测站标红。显式传语言的调用不受影响。
+    /// 语言层（独立 WKUserScript，先于引擎注入）：与引擎分开执行，
+    /// 引擎脚本中途抛错也波及不到它。内容 = fingerprint-suite 的 Intl 代理
+    /// + Date/Number/String 的 toLocale* 内建方法包裹（不经过 Intl 对象，
+    /// 引擎锁住 Intl 时这层仍生效）+ defineProperty 版构造器回退。
+    static func languageLayer(language: String) -> String {
+        let safe = language
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return ";(() => {\nconst LOC = \"" + safe + "\";\n" + suiteUtils + "\n" + languageDriver + "\n})();"
+    }
+
+    private static let languageDriver = #"""
+        // Intl driver v3 — runs inside languageLayer() right after suiteUtils.
+        // LOC (target locale string) and overrideIntlAPI are in scope.
+        // Layers: (1) suite proxy override of Intl constructors, (2) intrinsic
+        // toLocale* wraps that never touch the Intl object, (3) self-check
+        // constructor fallback if the default locale still is not LOC,
+        // (4) a chaining Function.prototype.toString hook so every wrapped
+        // function also survives Function.prototype.toString.call(fn) checks
+        // and Intl constructors report their real names (not "ProxyObject").
+        try { overrideIntlAPI(LOC); } catch (e) {}
+        var __wrapped = []; // [fn, nativeName] pairs for the toString hook
+        try {
+          var __mkNative = function (fn, name) {
+            try {
+              fn.toString = function () { return "function " + name + "() { [native code] }"; };
+            } catch (e) {}
+            return fn;
+          };
+          var __wrapMethod = function (proto, name, locIdx) {
+            try {
+              if (!proto) return;
+              var orig = proto[name];
+              if (typeof orig !== "function") return;
+              var w = function () {
+                var a = Array.prototype.slice.call(arguments);
+                if (a[locIdx] === undefined) a[locIdx] = LOC;
+                return orig.apply(this, a);
+              };
+              try { Object.defineProperty(w, "name", { value: name }); } catch (e) {}
+              __mkNative(w, name);
+              proto[name] = w;
+              __wrapped.push([w, name]);
+            } catch (e) {}
+          };
+          __wrapMethod(Date.prototype, "toLocaleString", 0);
+          __wrapMethod(Date.prototype, "toLocaleDateString", 0);
+          __wrapMethod(Date.prototype, "toLocaleTimeString", 0);
+          __wrapMethod(Number.prototype, "toLocaleString", 0);
+          // JSC lazily materializes String.prototype.toLocaleCompare in some
+          // builds; one warm-up call makes the property readable before wrapping.
+          try { "".localeCompare(""); } catch (e) {}
+          __wrapMethod(String.prototype, "toLocaleCompare", 1);
+          try {
+            if (typeof BigInt === "function" && BigInt.prototype) {
+              __wrapMethod(BigInt.prototype, "toLocaleString", 0);
+            }
+          } catch (e) {}
+          try {
+            // Temporal (present in newer JSC): its toLocaleString takes locales first.
+            var T = (typeof Temporal !== "undefined") ? Temporal : undefined;
+            if (T) {
+              ["Instant", "PlainDate", "PlainDateTime", "PlainTime", "PlainMonthDay", "PlainYearMonth", "ZonedDateTime"].forEach(function (k) {
+                try { if (T[k] && T[k].prototype) __wrapMethod(T[k].prototype, "toLocaleString", 0); } catch (e) {}
+              });
+            }
+          } catch (e) {}
+        } catch (e) {}
+        try {
+          var __loc = "";
+          try { __loc = new Intl.DateTimeFormat().resolvedOptions().locale || ""; } catch (e) {}
+          if (__loc.indexOf(LOC.slice(0, 2)) !== 0) {
+            var names = ["DateTimeFormat", "NumberFormat", "Collator", "PluralRules", "RelativeTimeFormat", "ListFormat", "DisplayNames", "Segmenter", "DurationFormat"];
+            for (var i = 0; i < names.length; i++) {
+              var k = names[i];
+              var C = Intl[k];
+              if (typeof C !== "function") continue;
+              var W = (function (Ctor, key) {
+                var f = function (locales, opts) { return new Ctor(locales === undefined ? LOC : locales, opts); };
+                Object.setPrototypeOf(f, Ctor);
+                f.prototype = Ctor.prototype;
+                try {
+                  Object.defineProperty(f, "name", { value: key });
+                  f.toString = function () { return "function " + key + "() { [native code] }"; };
+                } catch (e) {}
+                return f;
+              })(C, k);
+              var done = false;
+              try { Object.defineProperty(Intl, k, { value: W, writable: true, configurable: true }); done = true; } catch (e) {}
+              if (!done) { try { Intl[k] = W; } catch (e) {} }
+            }
+          }
+        } catch (e) {}
+        try {
+          // (4) toString hook: registered functions answer with their native
+          // string; everything else delegates to the previous toString (the
+          // suite's proxy), so its own camouflage keeps working.
+          var __nativeStrings = new WeakMap();
+          var __reg = function (fn, str) { try { if (typeof fn === "function") __nativeStrings.set(fn, str); } catch (e) {} };
+          for (var j = 0; j < __wrapped.length; j++) {
+            __reg(__wrapped[j][0], "function " + __wrapped[j][1] + "() { [native code] }");
+          }
+          var __ctorNames = ["DateTimeFormat", "NumberFormat", "Collator", "PluralRules", "RelativeTimeFormat", "ListFormat", "DisplayNames", "Segmenter", "DurationFormat", "Locale", "getCanonicalLocales", "supportedLocalesOf"];
+          for (var m = 0; m < __ctorNames.length; m++) {
+            var cn = __ctorNames[m];
+            try {
+              if (typeof Intl[cn] === "function") {
+                __reg(Intl[cn], "function " + cn + "() { [native code] }");
+                // Direct fn.toString() calls bypass Function.prototype.toString;
+                // try to pin a correct own toString on the constructor as well.
+                try {
+                  var ts = (function (s) { return function () { return s; }; })("function " + cn + "() { [native code] }");
+                  __reg(ts, "function toString() { [native code] }");
+                  Intl[cn].toString = ts;
+                } catch (e) {}
+              }
+            } catch (e) {}
+          }
+          var __prevToString = Function.prototype.toString;
+          var __intlCtorSet = { DateTimeFormat: 1, NumberFormat: 1, Collator: 1, PluralRules: 1, RelativeTimeFormat: 1, ListFormat: 1, DisplayNames: 1, Segmenter: 1, DurationFormat: 1, Locale: 1 };
+          var __toStringHook = function () {
+            try { if (__nativeStrings.has(this)) return __nativeStrings.get(this); } catch (e) {}
+            try {
+              // The suite hands out a FRESH proxy per Intl.DateTimeFormat access,
+              // so identity-keyed maps can never hit for constructors. Anchor on
+              // the (stable) prototype object instead: only the genuine
+              // constructor and its proxies share it.
+              if (typeof this === "function" && this.name && __intlCtorSet[this.name]
+                  && this.prototype && typeof Intl[this.name] === "function"
+                  && this.prototype === Intl[this.name].prototype) {
+                return "function " + this.name + "() { [native code] }";
+              }
+            } catch (e) {}
+            return __prevToString.apply(this, arguments);
+          };
+          __reg(__toStringHook, "function toString() { [native code] }");
+          try { __toStringHook.toString = function () { return "function toString() { [native code] }"; }; } catch (e) {}
+          try { Object.defineProperty(__toStringHook, "name", { value: "toString" }); } catch (e) {}
+          var __installed = false;
+          try {
+            Object.defineProperty(Function.prototype, "toString", { value: __toStringHook, writable: true, configurable: true });
+            __installed = true;
+          } catch (e) {}
+          if (!__installed) { try { Function.prototype.toString = __toStringHook; } catch (e) {} }
+        } catch (e) {}
         """#
 
     private static let formCapture = #"""
