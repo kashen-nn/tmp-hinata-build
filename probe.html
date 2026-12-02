@@ -1,24 +1,40 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hinata Probe</title>
-<style>body{font-family:monospace;font-size:15px;margin:12px;white-space:pre-wrap;word-break:break-all;background:#fff;color:#000}</style>
-</head><body><div id="out">running...</div>
+<html><head><meta charset="utf-8"><title>probe v2</title></head>
+<body style="font-family:monospace;font-size:13px;white-space:pre-wrap;word-break:break-all">
+<div id="out">running…</div>
 <script>
 var L = [];
-function p(k, f) { try { L.push(k + " = " + f()); } catch (e) { L.push(k + " = ERR:" + e.message); } }
-p("nav.language", function(){ return navigator.language; });
-p("nav.languages", function(){ return JSON.stringify(navigator.languages); });
-p("dtf.locale", function(){ return new Intl.DateTimeFormat().resolvedOptions().locale; });
-p("dtf.timeZone", function(){ return new Intl.DateTimeFormat().resolvedOptions().timeZone; });
-p("nf.locale", function(){ return new Intl.NumberFormat().resolvedOptions().locale; });
-p("date.toLocaleString()", function(){ return new Date(2026,0,15,13,5,0).toLocaleString(); });
-p("num.toLocaleString()", function(){ return (1234567.89).toLocaleString(); });
-p("desc Intl.DateTimeFormat", function(){ var d = Object.getOwnPropertyDescriptor(Intl, "DateTimeFormat"); return "writable=" + d.writable + " configurable=" + d.configurable; });
-p("desc Intl.NumberFormat", function(){ var d = Object.getOwnPropertyDescriptor(Intl, "NumberFormat"); return "writable=" + d.writable + " configurable=" + d.configurable; });
-p("fpts DTF", function(){ return Function.prototype.toString.call(Intl.DateTimeFormat).slice(0, 60); });
-p("DTF.toString()", function(){ return Intl.DateTimeFormat.toString().slice(0, 60); });
-p("fpts Fp.toString", function(){ return Function.prototype.toString.call(Function.prototype.toString).slice(0, 60); });
-p("dateTLS own toString?", function(){ return Object.prototype.hasOwnProperty.call(Date.prototype.toLocaleString, "toString"); });
-p("ua", function(){ return navigator.userAgent; });
-document.getElementById("out").textContent = L.join("\n");
-</script></body></html>
+function line(k, v) { L.push(k + " = " + v); render(); }
+function render() { document.getElementById('out').textContent = L.join("\n"); }
+try { line('page.nav.language', navigator.language); } catch (e) { line('page.nav.language', 'ERR ' + e.message); }
+try { line('page.nav.languages', JSON.stringify(navigator.languages)); } catch (e) {}
+try { line('page.dtf.locale', new Intl.DateTimeFormat().resolvedOptions().locale); } catch (e) { line('page.dtf.locale', 'ERR ' + e.message); }
+try { line('page.dtf.timeZone', new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch (e) {}
+try { line('page.nf.locale', new Intl.NumberFormat().resolvedOptions().locale); } catch (e) {}
+try { line('page.dateTLS', new Date(2026, 0, 15, 13, 5).toLocaleString()); } catch (e) {}
+try { line('Worker.typeof', typeof Worker); } catch (e) {}
+try { line('Worker.length', Worker.length); } catch (e) {}
+try { line('Worker.toString', String(Worker.toString()).slice(0, 60)); } catch (e) {}
+try { line('COU.toString', String(URL.createObjectURL.toString()).slice(0, 60)); } catch (e) {}
+try {
+  var src = "postMessage({nav: navigator.language, langs: JSON.stringify(navigator.languages), dtf: new Intl.DateTimeFormat().resolvedOptions().locale, tz: new Intl.DateTimeFormat().resolvedOptions().timeZone, dts: new Date(2026,0,15,13,5).toLocaleString()})";
+  var w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  var done = false;
+  w.onmessage = function (e) { done = true; line('worker.nav', e.data.nav); line('worker.langs', e.data.langs); line('worker.dtf', e.data.dtf); line('worker.tz', e.data.tz); line('worker.dateTLS', e.data.dts); };
+  w.onerror = function (e) { if (!done) line('worker', 'ERROR ' + (e.message || 'unknown')); };
+  setTimeout(function () { if (!done) line('worker', 'TIMEOUT'); }, 5000);
+} catch (e) { line('worker', 'CTOR ERR ' + e.message); }
+try {
+  var f = document.createElement('iframe');
+  f.style.display = 'none';
+  f.srcdoc = '<html><body>sub</body></html>';
+  f.onload = function () {
+    setTimeout(function () {
+      try { line('iframe.nav.language', f.contentWindow.navigator.language); } catch (e) { line('iframe.nav', 'ERR ' + e.message); }
+      try { line('iframe.dtf.locale', new f.contentWindow.Intl.DateTimeFormat().resolvedOptions().locale); } catch (e) { line('iframe.dtf', 'ERR ' + e.message); }
+    }, 300);
+  };
+  document.body.appendChild(f);
+} catch (e) { line('iframe', 'ERR ' + e.message); }
+</script>
+</body></html>
