@@ -903,7 +903,7 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
         // Worker 作用域里没有 WKUserScript：把语言层源码（带 worker shim）
         // 作为字符串交给页面侧的 Worker 钩子，由它前置进每个经典 Worker。
         let plain = "const LOC = \"" + safe + "\";\n" + suiteUtils + "\n" + languageDriver
-        let workerSrc = "var window = (typeof window !== \"undefined\") ? window : self;\n" + plain + "\n"
+        let workerSrc = "var window = (typeof window !== \"undefined\") ? window : self;\n" + plain + "\n" + workerDateFix + "\n"
         var workerLiteral = "\"\""
         if let data = try? JSONEncoder().encode(workerSrc),
            let encoded = String(data: data, encoding: .utf8) {
@@ -1145,6 +1145,140 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
             } catch (e) {}
             if (!__wInstalled) { try { window.Worker = __HBWorker; } catch (e) {} }
           }
+        } catch (e) {}
+        """#
+
+    private static let workerDateFix = #"""
+        // Worker Date-string fix — appended by the Worker hook AFTER the
+        // original worker script, so it ends up outermost in the worker.
+        // In workers, Intl formatting and the Date getters follow the profile
+        // timezone, but Date's string conversions (toString / toLocaleString /
+        // toDateString / toTimeString / toLocaleDateString / toLocaleTimeString)
+        // still render the system timezone. Re-render them from Intl parts
+        // pinned to the profile timezone (the one resolvedOptions reports).
+        try {
+          var __hbLoc = (typeof LOC !== "undefined") ? LOC : undefined;
+          var __hbProfTZ = function () {
+            try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; }
+          };
+          var __hbParts = function (d, tz, loc, withTime) {
+            var o = { timeZone: tz, weekday: "short", month: "short", day: "2-digit", year: "numeric" };
+            if (withTime) { o.hour = "2-digit"; o.minute = "2-digit"; o.second = "2-digit"; o.hourCycle = "h23"; }
+            var ps = new Intl.DateTimeFormat(loc || "en-US", o).formatToParts(d);
+            var m = {};
+            for (var i = 0; i < ps.length; i++) m[ps[i].type] = ps[i].value;
+            if (m.hour === "24") m.hour = "00";
+            return m;
+          };
+          var __hbOffsetMin = function (d, tz) {
+            var ps = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(d);
+            var m = {};
+            for (var i = 0; i < ps.length; i++) m[ps[i].type] = ps[i].value;
+            var asUTC = Date.UTC(+m.year, +m.month - 1, +m.day, (+m.hour) % 24, +m.minute, +m.second);
+            return Math.round((asUTC - Math.floor(d.getTime() / 1000) * 1000) / 60000);
+          };
+          var __hbGMT = function (off) {
+            var s = off < 0 ? "-" : "+";
+            var a = Math.abs(off);
+            var h = String(Math.floor(a / 60)); if (h.length < 2) h = "0" + h;
+            var mi = String(a % 60); if (mi.length < 2) mi = "0" + mi;
+            return "GMT" + s + h + mi;
+          };
+          var __hbZoneName = function (d, tz) {
+            try {
+              var ps = new Intl.DateTimeFormat(__hbLoc, { timeZone: tz, timeZoneName: "long" }).formatToParts(d);
+              for (var i = 0; i < ps.length; i++) if (ps[i].type === "timeZoneName") return ps[i].value;
+            } catch (e) {}
+            return "";
+          };
+          var __hbCamo = function (fn, name) {
+            try { Object.defineProperty(fn, "name", { value: name }); } catch (e) {}
+            try { Object.defineProperty(fn, "length", { value: 0 }); } catch (e) {}
+            try { fn.toString = function () { return "function " + name + "() { [native code] }"; }; } catch (e) {}
+            try {
+              if (typeof __reg === "function") __reg(fn, "function " + name + "() { [native code] }");
+            } catch (e) {}
+          };
+          var __hbLock = function (name, fn) {
+            try { Object.defineProperty(Date.prototype, name, { value: fn, writable: false, configurable: false, enumerable: false }); }
+            catch (e) { try { Date.prototype[name] = fn; } catch (e2) {} }
+          };
+          var __hbFill = function (o, date, time) {
+            o = o || {};
+            var has = function (k) { return o[k] !== undefined; };
+            var anyDate = has("weekday") || has("era") || has("year") || has("month") || has("day");
+            var anyTime = has("hour") || has("minute") || has("second") || has("fractionalSecondDigits");
+            var out = {};
+            for (var k in o) out[k] = o[k];
+            if (date && !anyDate) { out.year = "numeric"; out.month = "numeric"; out.day = "numeric"; }
+            if (time && !anyTime) { out.hour = "numeric"; out.minute = "numeric"; out.second = "numeric"; }
+            return out;
+          };
+          var __hbMakeLocale = function (orig, date, time) {
+            return function (locales, options) {
+              try {
+                if (options && options.timeZone !== undefined) return orig.apply(this, arguments);
+                var tz = __hbProfTZ();
+                if (!tz) return orig.apply(this, arguments);
+                var o = __hbFill(options ? Object.assign({}, options) : {}, date, time);
+                o.timeZone = tz;
+                return new Intl.DateTimeFormat(locales === undefined ? __hbLoc : locales, o).format(this);
+              } catch (e) { return orig.apply(this, arguments); }
+            };
+          };
+          var __origTLS = Date.prototype.toLocaleString;
+          var __origTLDS = Date.prototype.toLocaleDateString;
+          var __origTLTS = Date.prototype.toLocaleTimeString;
+          var __wTLS = __hbMakeLocale(__origTLS, true, true);
+          var __wTLDS = __hbMakeLocale(__origTLDS, true, false);
+          var __wTLTS = __hbMakeLocale(__origTLTS, false, true);
+          __hbCamo(__wTLS, "toLocaleString");
+          __hbCamo(__wTLDS, "toLocaleDateString");
+          __hbCamo(__wTLTS, "toLocaleTimeString");
+          __hbLock("toLocaleString", __wTLS);
+          __hbLock("toLocaleDateString", __wTLDS);
+          __hbLock("toLocaleTimeString", __wTLTS);
+          var __hbDateStr = function (d, tz) {
+            var m = __hbParts(d, tz, "en-US", false);
+            return m.weekday + " " + m.month + " " + m.day + " " + m.year;
+          };
+          var __hbTimeStr = function (d, tz) {
+            var m = __hbParts(d, tz, "en-US", true);
+            return m.hour + ":" + m.minute + ":" + m.second + " " + __hbGMT(__hbOffsetMin(d, tz)) + " (" + __hbZoneName(d, tz) + ")";
+          };
+          var __origToString = Date.prototype.toString;
+          var __wToString = function () {
+            try {
+              if (isNaN(this.getTime())) return "Invalid Date";
+              var tz = __hbProfTZ();
+              if (!tz) return __origToString.call(this);
+              return __hbDateStr(this, tz) + " " + __hbTimeStr(this, tz);
+            } catch (e) { return __origToString.call(this); }
+          };
+          __hbCamo(__wToString, "toString");
+          __hbLock("toString", __wToString);
+          var __origTDS = Date.prototype.toDateString;
+          var __wTDS = function () {
+            try {
+              if (isNaN(this.getTime())) return "Invalid Date";
+              var tz = __hbProfTZ();
+              if (!tz) return __origTDS.call(this);
+              return __hbDateStr(this, tz);
+            } catch (e) { return __origTDS.call(this); }
+          };
+          __hbCamo(__wTDS, "toDateString");
+          __hbLock("toDateString", __wTDS);
+          var __origTTS = Date.prototype.toTimeString;
+          var __wTTS = function () {
+            try {
+              if (isNaN(this.getTime())) return "Invalid Date";
+              var tz = __hbProfTZ();
+              if (!tz) return __origTTS.call(this);
+              return __hbTimeStr(this, tz);
+            } catch (e) { return __origTTS.call(this); }
+          };
+          __hbCamo(__wTTS, "toTimeString");
+          __hbLock("toTimeString", __wTTS);
         } catch (e) {}
         """#
 }
