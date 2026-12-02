@@ -117,8 +117,14 @@ struct BrowserView: View {
     }
 
     private func openSession(with effective: BrowserProfile, geo: GeoResult?) {
-        // 系统级语言对齐（best-effort）：WebKit 的默认倾向与之一致
+        // 请求头语言对齐：BrowserScan 顶部那行 language 读的是请求头
+        // Accept-Language（v9 真机 A/B 实证：不写时它就是系统 zh-CN，
+        // 与 JS 层无关）。Octo 是原生 App 不写这一项，但在 LC 里宿主
+        // 进程的默认语言就是系统语言，不写则永远对不齐——这是 LC
+        // 环境强制的等效处理（同 remove(forIdentifier:) 的绕行性质）。
+        // 值来自 Octo 式定位（effective.language = ipapi languages 首项）。
         let short = String(effective.language.prefix(2))
+        UserDefaults.standard.set([effective.language, short, "en-US"], forKey: "AppleLanguages")
 
         if let geo {
             let city = geo.city.isEmpty ? "" : " · \(geo.city)"
