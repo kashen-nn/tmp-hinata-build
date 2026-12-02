@@ -165,7 +165,7 @@ final class ProfileStore: ObservableObject {
 
     func delete(_ profile: BrowserProfile) {
         profiles.removeAll { $0.id == profile.id }
-        WKWebsiteDataStore.remove(forIdentifier: profile.id) { _ in }
+        Self.purgeWebsiteData(for: profile.id)
         TabStateStore.clear(profileID: profile.id)
         GeoService.clearCache(for: profile.id)
     }
@@ -188,9 +188,22 @@ final class ProfileStore: ObservableObject {
 
     // MARK: - 批量操作
 
+    /// 清空某个环境的数据存储内容。
+    /// 不能用 WKWebsiteDataStore.remove(forIdentifier:)：两份真机崩溃日志
+    /// （2026-12-02 03:54 与 16:05）都锤实它在 LC 环境里会崩在 WebKit 自己的
+    /// WebsiteDataStoreIO 线程（removeDataStoreWithIdentifierImpl 空指针）。
+    /// 改走实例级 removeData —— 与 BrowserSession.clearData 同一条已验证路径。
+    private static func purgeWebsiteData(for id: UUID) {
+        let ds = WKWebsiteDataStore(forIdentifier: id)
+        Task {
+            await ds.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+                                modifiedSince: Date(timeIntervalSince1970: 0))
+        }
+    }
+
     func deleteAll(_ ids: Set<UUID>) {
         for id in ids {
-            WKWebsiteDataStore.remove(forIdentifier: id) { _ in }
+            Self.purgeWebsiteData(for: id)
             TabStateStore.clear(profileID: id)
             GeoService.clearCache(for: id)
         }
