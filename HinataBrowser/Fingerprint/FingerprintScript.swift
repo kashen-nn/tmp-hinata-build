@@ -4,7 +4,7 @@ import Foundation
 ///
 /// 引擎脚本直接取自 Octo 3.2.0 安装包内的 fingerprint.js 原文，一字未改。
 /// 工作方式与 Octo 完全一致：App 把环境配置序列化成一个 JSON 对象，
-/// 在引擎运行前写入 globalThis.__FP_CONFIG，引擎读完即删。配置字段与
+/// 在引擎运行前写入 window.__FP_CONFIG，引擎读完即删。配置字段与
 /// Octo 的 __FP_CONFIG 同构：languages / platform / hardwareConcurrency /
 /// deviceMemory / timezone / screen / storageQuota / localStoragePreload /
 /// webrtcPolicy / webrtc.static / udpSupported，值来自本环境（含出口
@@ -19,14 +19,17 @@ enum FingerprintScript {
         let cfg = config(for: profile, geo: geo)
         let data = (try? JSONSerialization.data(withJSONObject: cfg, options: [.sortedKeys])) ?? Data()
         let json = String(data: data, encoding: .utf8) ?? "{}"
-        return "globalThis.__FP_CONFIG = " + json + ";\n" + octoEngine + "\n" + formCapture
+        return "window.__FP_CONFIG = " + json + ";\n" + octoEngine
     }
 
     private static func config(for profile: BrowserProfile, geo: GeoResult?) -> [String: Any] {
-        // 语言列表优先用出口定位的完整列表（ipapi languages 字段，
-        // 照 Octo PublicIPResolver）；没有定位结果时回退环境自带语言。
+        // 语言列表来源（照 Octo MobileConfigDTO 的来源枚举）：
+        // manual 手动列表优先，其次 ip 出口定位（ipapi languages 字段），
+        // 都没有时回退环境自带语言。
         var languages: [String]
-        if let gl = geo?.languages, !gl.isEmpty {
+        if let m = profile.languagesManual, !m.isEmpty {
+            languages = m
+        } else if let gl = geo?.languages, !gl.isEmpty {
             languages = gl
         } else {
             let short = String(profile.language.prefix(2))
@@ -46,6 +49,8 @@ enum FingerprintScript {
                 "devicePixelRatio": profile.devicePixelRatio,
                 "colorDepth": 24
             ],
+            "viewportHeight": profile.screenHeight,
+            "requestDelaySec": 0,
             "storageQuota": 2_147_483_648,
             "localStoragePreload": ["__octo": "{\"visibility\":\"visible\"}"]
         ]
@@ -1057,6 +1062,10 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
           try { Object.defineProperty(__toStringHook, "__hbReg", { value: __reg, configurable: true }); } catch (e) {}
         } catch (e) {}
         """#
+
+    /// 表单捕获段：过去拼在指纹脚本尾部，现独立为单独的 WKUserScript
+    /// （注入拼装要与 Octo 逐字一致：配置 + 引擎一个脚本，其余各自独立）。
+    static var formCaptureSource: String { formCapture }
 
     private static let formCapture = #"""
         try {

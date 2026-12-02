@@ -142,6 +142,12 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     var userAgent: String = DevicePreset.named("iphone15").userAgent
     var platform: String = "iPhone"
     var language: String = "ja-JP"
+    /// 手动语言列表（照 Octo MobileConfigDTO 的 languages 来源枚举：
+    /// 有值 = manual([String])，nil/空 = ip 跟随出口）。Optional 存储属性
+    /// 保证旧环境 JSON 缺这两个键时仍可解码。
+    var languagesManual: [String]? = nil
+    /// 地区（Octo MobileConfigDTO 的 locale 字段），如 ja-JP；nil = 用 language。
+    var locale: String? = nil
     var timezoneID: String = "Asia/Tokyo"
     var screenWidth: Int = 393
     var screenHeight: Int = 852

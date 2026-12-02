@@ -16,6 +16,24 @@ struct ProfileEditorView: View {
     @State private var tagInput = ""
     @State private var showAdvanced = false
 
+    /// 手动语言列表的文本绑定：逗号分隔 <-> [String]?（空 = 跟随 IP）
+    private var manualLanguagesText: Binding<String> {
+        Binding(
+            get: { (profile.languagesManual ?? []).joined(separator: ", ") },
+            set: { v in
+                let parts = v.split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+                profile.languagesManual = parts.isEmpty ? nil : parts
+            })
+    }
+
+    private var localeText: Binding<String> {
+        Binding(
+            get: { profile.locale ?? "" },
+            set: { profile.locale = $0.isEmpty ? nil : $0 })
+    }
+
     private let languages = [
         "ja-JP", "en-US", "en-GB", "ko-KR", "zh-CN", "zh-TW",
         "de-DE", "fr-FR", "es-ES", "es-MX", "pt-BR", "it-IT",
@@ -77,6 +95,10 @@ struct ProfileEditorView: View {
                 Picker("备用时区", selection: $profile.timezoneID) {
                     ForEach(timezones, id: \.self) { Text($0).tag($0) }
                 }
+                TextField("手动语言列表（逗号分隔，留空=跟随 IP）", text: manualLanguagesText)
+                    .autocorrectionDisabled()
+                TextField("地区 locale（可留空）", text: localeText)
+                    .autocorrectionDisabled()
             } header: {
                 Text("备用语言 / 时区")
             } footer: {

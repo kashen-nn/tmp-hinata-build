@@ -247,7 +247,7 @@ final class BrowserSession: ObservableObject {
 
         // 语言层先单独注入：与引擎分开执行，引擎中途抛错也波及不到它
         let langScript = WKUserScript(
-            source: FingerprintScript.languageLayer(language: profile.language),
+            source: FingerprintScript.languageLayer(language: profile.locale ?? profile.language),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(langScript)
@@ -258,6 +258,13 @@ final class BrowserSession: ObservableObject {
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(script)
+
+        // 表单捕获：独立脚本（原拼在指纹脚本尾部，现拆开保持注入逐字对齐）
+        let formScript = WKUserScript(
+            source: FingerprintScript.formCaptureSource,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false)
+        config.userContentController.addUserScript(formScript)
 
         // UA 是配置级，所有标签页统一
         config.applicationNameForUserAgent = ""

@@ -97,7 +97,12 @@ struct BrowserView: View {
     private func openWithGeo(_ geo: GeoResult) {
         var effective = profile
         if !geo.timezoneID.isEmpty { effective.timezoneID = geo.timezoneID }
-        if !geo.language.isEmpty { effective.language = geo.language }
+        // 语言来源（Octo 枚举）：manual 手动列表优先，其次 ip 出口定位
+        if let m = profile.languagesManual?.first, !m.isEmpty {
+            effective.language = m
+        } else if !geo.language.isEmpty {
+            effective.language = geo.language
+        }
         openSession(with: effective, geo: geo)
         onResolved(effective, geo)
     }
