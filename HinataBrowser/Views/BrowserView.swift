@@ -158,14 +158,13 @@ struct BrowserView: View {
                     .variantUserAgent(seed: s)
             }
         }
-        // 请求头语言对齐：BrowserScan 顶部那行 language 读的是请求头
-        // Accept-Language（v9 真机 A/B 实证：不写时它就是系统 zh-CN，
-        // 与 JS 层无关）。Octo 是原生 App 不写这一项，但在 LC 里宿主
-        // 进程的默认语言就是系统语言，不写则永远对不齐——这是 LC
-        // 环境强制的等效处理（同 remove(forIdentifier:) 的绕行性质）。
-        // 值来自 Octo 式定位（effective.language = ipapi languages 首项）。
-        let short = String(effective.language.prefix(2))
-        UserDefaults.standard.set([effective.language, short, "en-US"], forKey: "AppleLanguages")
+        // 请求头语言与 Octo 对齐：Octo 从不写 AppleLanguages，BrowserScan
+        // 顶部那行 language 恒等于手机系统语言、切环境不变。Hinata 早期
+        // 按环境写这一项，真机三版实证只会串成上一个环境的语言
+        // （v11 加拿大显 ja、v12 东京显 en-CA、v15 加州显 ja），故删除
+        // 写入并清掉已存的污染值，回到与 Octo 相同的系统回退状态。
+        // 页面内语言仍由注入层按环境跟随，不受此项影响。
+        UserDefaults.standard.removeObject(forKey: "AppleLanguages")
 
         if let geo {
             let city = geo.city.isEmpty ? "" : " · \(geo.city)"
