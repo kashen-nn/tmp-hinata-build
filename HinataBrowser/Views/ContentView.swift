@@ -103,12 +103,14 @@ struct ContentView: View {
         if items.isEmpty {
             emptyState
         } else {
-            List(selection: $selectedIDs) {
+            // 不用 List(selection:)：选择态绑定 + 滑动删除同在时，
+            // 删行会触发 SwiftUI 内部选择追踪崩溃。批量选择改成
+            // 编辑模式下点行切换（见 profileRow）。
+            List {
                 ForEach(groups(of: items), id: \.self) { group in
                     Section(group) {
                         ForEach(items.filter { ($0.group.isEmpty ? "默认" : $0.group) == group }) { p in
                             profileRow(p)
-                                .tag(p.id)
                                 .listRowBackground(Color.primary.opacity(0.05))
                         }
                     }
@@ -116,6 +118,25 @@ struct ContentView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+        }
+    }
+
+    /// 删行时同步改数据会和滑动动画/列表内部状态打架导致闪退：
+    /// 所有删除都延迟到动画结束后再真正执行。
+    private func requestDelete(_ p: BrowserProfile) {
+        selectedIDs.remove(p.id)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            store.delete(p)
+        }
+    }
+
+    private func requestDeleteAll(_ ids: Set<UUID>) {
+        selectedIDs.removeAll()
+        editMode = .inactive
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            store.deleteAll(ids)
         }
     }
 
@@ -141,10 +162,18 @@ struct ContentView: View {
 
     private func profileRow(_ p: BrowserProfile) -> some View {
         Button {
-            guard editMode == .inactive else { return }
-            appRouter.open(p)
+            if editMode == .active {
+                if selectedIDs.contains(p.id) { selectedIDs.remove(p.id) } else { selectedIDs.insert(p.id) }
+            } else {
+                appRouter.open(p)
+            }
         } label: {
             HStack(spacing: 12) {
+                if editMode == .active {
+                    Image(systemName: selectedIDs.contains(p.id) ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selectedIDs.contains(p.id) ? Color.blue : Color.secondary)
+                }
                 // 左侧状态圆点：出口 IP 是否已知
                 Circle()
                     .fill(p.lastExitIP.isEmpty ? Color.secondary.opacity(0.35) : Color.green)
@@ -173,7 +202,7 @@ struct ContentView: View {
             .contentShape(Rectangle())
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) { store.delete(p) } label: {
+            Button(role: .destructive) { requestDelete(p) } label: {
                 Label("删除", systemImage: "trash")
             }
             Button { editing = p } label: {
@@ -210,7 +239,7 @@ struct ContentView: View {
                 Label(p.archived ? "取消归档" : "归档", systemImage: "archivebox")
             }
             Divider()
-            Button(role: .destructive) { store.delete(p) } label: {
+            Button(role: .destructive) { requestDelete(p) } label: {
                 Label("删除（含数据）", systemImage: "trash")
             }
         }
@@ -266,9 +295,7 @@ struct ContentView: View {
             ToolbarItem(placement: .bottomBar) {
                 HStack {
                     Button(role: .destructive) {
-                        store.deleteAll(selectedIDs)
-                        selectedIDs.removeAll()
-                        editMode = .inactive
+                        requestDeleteAll(selectedIDs)
                     } label: {
                         Label("删除 \(selectedIDs.count)", systemImage: "trash")
                     }
