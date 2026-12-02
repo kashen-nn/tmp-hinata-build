@@ -34,6 +34,19 @@ struct ProfileEditorView: View {
             set: { profile.locale = $0.isEmpty ? nil : $0 })
     }
 
+    /// 手动坐标的文本绑定：数字文本 <-> Double?（空/非法 = 不填）
+    private var geoLatText: Binding<String> {
+        Binding(
+            get: { profile.geoLatitude.map { String($0) } ?? "" },
+            set: { profile.geoLatitude = Double($0.trimmingCharacters(in: .whitespaces)) })
+    }
+
+    private var geoLonText: Binding<String> {
+        Binding(
+            get: { profile.geoLongitude.map { String($0) } ?? "" },
+            set: { profile.geoLongitude = Double($0.trimmingCharacters(in: .whitespaces)) })
+    }
+
     private let languages = [
         "ja-JP", "en-US", "en-GB", "ko-KR", "zh-CN", "zh-TW",
         "de-DE", "fr-FR", "es-ES", "es-MX", "pt-BR", "it-IT",
@@ -89,20 +102,26 @@ struct ProfileEditorView: View {
             }
 
             Section {
-                Picker("备用语言", selection: $profile.language) {
+                Picker("语言", selection: $profile.language) {
                     ForEach(languages, id: \.self) { Text($0).tag($0) }
                 }
-                Picker("备用时区", selection: $profile.timezoneID) {
+                Picker("时区", selection: $profile.timezoneID) {
                     ForEach(timezones, id: \.self) { Text($0).tag($0) }
                 }
                 TextField("手动语言列表（逗号分隔，留空=跟随 IP）", text: manualLanguagesText)
                     .autocorrectionDisabled()
                 TextField("地区 locale（可留空）", text: localeText)
                     .autocorrectionDisabled()
+                TextField("纬度（留空=用出口定位）", text: geoLatText)
+                    .autocorrectionDisabled()
+                    .keyboardType(.numbersAndPunctuation)
+                TextField("经度（留空=用出口定位）", text: geoLonText)
+                    .autocorrectionDisabled()
+                    .keyboardType(.numbersAndPunctuation)
             } header: {
-                Text("备用语言 / 时区")
+                Text("语言 / 时区")
             } footer: {
-                Text("正常情况下打开环境会按出口 IP 自动对齐，这两项只在定位失败时兜底。")
+                Text("语言和时区以这里为准，不会被出口 IP 覆盖；定位只供地理坐标和出口信息显示。纬度/经度都填时，定位按填的坐标应答。")
                     .font(.caption2)
             }
 

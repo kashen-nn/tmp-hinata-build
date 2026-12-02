@@ -13,6 +13,10 @@ struct BrowserView: View {
     @State private var resolving = true
     @State private var geoFailed = false
     @State private var newTabObserver: NSObjectProtocol? = nil
+    @State private var showEnvActions = false
+    @FocusState private var addressFocused: Bool
+    /// 边缘球的垂直位置（占可用高度的比例，AdsPower BrowserEdgeBall 的锚点）
+    @State private var ballFraction: CGFloat = 0.62
 
     var body: some View {
         Group {
@@ -66,14 +70,16 @@ struct BrowserView: View {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.largeTitle).foregroundStyle(.orange)
                 Text("定位失败").font(.headline)
-                Text("代理可能不通，或定位服务没响应。可以重试，或用环境里保存的备用语言/时区直接打开。")
+                Text("代理可能不通，或定位服务没响应。可以重试，或用环境里手动设的语言/时区直接打开。")
                     .font(.subheadline).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 VStack(spacing: 10) {
                     Button("重试定位") { Task { await resolveAndOpen() } }
-                        .buttonStyle(.borderedProminent)
-                    Button("用备用设置直接打开") { openSession(with: profile, geo: nil) }
+                        .buttonStyle(AdsPrimaryButtonStyle())
+                    Button("用手动设置直接打开") { openSession(with: profile, geo: nil) }
+                        .buttonStyle(AdsSecondaryButtonStyle())
                 }
+                .frame(maxWidth: 320)
             }
             Spacer()
             Text("环境：\(profile.name) · \(profile.proxySummary)")
@@ -94,12 +100,10 @@ struct BrowserView: View {
                 // 只刷新缓存和已存环境（onResolved 里写回），下次打开就是新出口的设置。
                 // 不再当场重建会话——那会把正在加载的页面全部推倒重来，开窗卡半天。
                 GeoService.saveGeo(fresh, for: profile)
+                // 写回也只带出口展示信息：语言/时区保持环境手动值，不覆盖
                 var effective = profile
-                if !fresh.timezoneID.isEmpty { effective.timezoneID = fresh.timezoneID }
                 if let m = profile.languagesManual?.first, !m.isEmpty {
                     effective.language = m
-                } else if !fresh.language.isEmpty {
-                    effective.language = fresh.language
                 }
                 onResolved(effective, fresh)
             }
@@ -119,11 +123,13 @@ struct BrowserView: View {
 
     private func openWithGeo(_ geo: GeoResult) {
         var effective = profile
-        if !geo.timezoneID.isEmpty { effective.timezoneID = geo.timezoneID }
-        // 语言来源（Octo 枚举）：manual 手动列表优先，其次 ip 出口定位
+        // 语言/时区以环境里手动设的为准（Mitchell 2026-12-02 定）：
+        // 原「备用语言/备用时区」升为主要来源，自己手动切换；
+        // 出口定位只供列表展示与 WebRTC 出口信息，绝不覆盖语言/时区，
+        // 更不允许把本机真实时区/语言带进会话。
         if let m = profile.languagesManual?.first, !m.isEmpty {
             effective.language = m
-        } else if !geo.language.isEmpty {
+        } else if effective.language.isEmpty, !geo.language.isEmpty {
             effective.language = geo.language
         }
         openSession(with: effective, geo: geo)
@@ -170,7 +176,7 @@ struct BrowserView: View {
             let city = geo.city.isEmpty ? "" : " · \(geo.city)"
             geoLine = "\(geo.ip.isEmpty ? "?" : geo.ip) · \(geo.countryCode)\(city) · \(geo.timezoneID)"
         } else {
-            geoLine = "备用设置 · \(effective.timezoneID) · \(effective.language)"
+            geoLine = "手动设置 · \(effective.timezoneID) · \(effective.language)"
         }
         let s = BrowserSession(profile: effective, geo: geo)
         session = s
@@ -186,33 +192,63 @@ struct BrowserView: View {
     // MARK: - 主界面
 
     private func content(_ session: BrowserSession) -> some View {
-        ZStack {
-            // 网页铺满整屏，工具栏悬浮在上面（新版 Safari 的样子）
-            if let tab = session.selectedTab {
-                WebViewContainer(webView: tab.webView)
-                    .id(tab.id)
-                    .ignoresSafeArea()
-            }
-
-            VStack(spacing: 8) {
-                // Safari 式：顶部没有任何栏，出口信息收进底部栏的菜单里
-                if let tab = session.selectedTab, let err = tab.errorText {
-                    errorBanner(err, session: session, tab: tab)
-                }
-                Spacer()
-                if let tab = session.selectedTab {
-                    if tab.isLoading && tab.estimatedProgress < 1 {
-                        ProgressView(value: tab.estimatedProgress)
-                            .progressViewStyle(.linear)
-                            .tint(.accentColor)
-                            .padding(.horizontal, 6)
+        GeometryReader { geo in
+            ZStack {
+                // 环境操作表（AdsPower BrowserEnvironmentActionsSheet 对应物）：
+                // 挂在独立锚点上，不和标签切换器共用一个视图的弹出层。
+                Color.clear.frame(width: 0, height: 0)
+                    .sheet(isPresented: $showEnvActions) {
+                        EnvironmentActionsSheet(
+                            session: session,
+                            profile: profile,
+                            geoLine: geoLine,
+                            onCloseEnv: onClose)
                     }
-                    floatingBottomBar(session, tab)
+
+                // 网页铺满整屏，工具栏贴底（AdsPower 式实面底栏，不再悬浮玻璃）
+                if let tab = session.selectedTab {
+                    WebViewContainer(webView: tab.webView)
+                        .id(tab.id)
+                        .ignoresSafeArea()
+
+                    // 起始页：标签还没有任何网址时显示（AdsPower BrowserStartPage
+                    // 对应物：快捷入口宫格 + BrowserScan 检测卡）
+                    if tab.webView.url == nil {
+                        StartPageView(profile: profile) { url in
+                            session.load(url, in: tab)
+                        }
+                        .ignoresSafeArea(edges: .top)
+                    }
+                }
+
+                VStack(spacing: 0) {
+                    if let tab = session.selectedTab, let err = tab.errorText {
+                        errorBanner(err, session: session, tab: tab)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 6)
+                    }
+                    Spacer()
+                    if let tab = session.selectedTab {
+                        if tab.chromeCollapsed {
+                            // 收起态由边缘球接管（见下方 overlay），这里不占位
+                            EmptyView()
+                        } else {
+                            if tab.isLoading && tab.estimatedProgress < 1 {
+                                ProgressView(value: tab.estimatedProgress)
+                                    .progressViewStyle(.linear)
+                                    .tint(AdsTheme.brand)
+                            }
+                            adsToolbar(session, tab)
+                        }
+                    }
+                }
+
+                // AdsPower 边缘球：工具栏收起后贴在右边缘的小圆球，
+                // 可上下拖动，点它展开工具栏。
+                if let tab = session.selectedTab, tab.chromeCollapsed {
+                    edgeBall(tab, height: geo.size.height, width: geo.size.width)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
         }
         .sheet(isPresented: Binding(
             get: { session.showTabSwitcher },
@@ -221,40 +257,130 @@ struct BrowserView: View {
         }
     }
 
-    // MARK: 菜单（Safari 式：收进底部栏右端的 ··· 里）
+    // MARK: - 边缘球
 
-    @ViewBuilder
-    private func safariMenuContent(_ session: BrowserSession) -> some View {
-        Section(profile.name) {
-            Text(geoLine)
+    private func edgeBall(_ tab: TabSession, height: CGFloat, width: CGFloat) -> some View {
+        let diameter: CGFloat = 46
+        let y = min(max(ballFraction * height, 90), max(height - 120, 90))
+        return ZStack {
+            Circle().fill(AdsTheme.surface)
+            AdsPowerMark(size: 25)
         }
-        Section("指纹检测") {
-            ForEach(BrowserSession.detectorURLs, id: \.1) { item in
-                Button(item.0) { session.load(item.1) }
+        .frame(width: diameter, height: diameter)
+        .shadow(color: Color.black.opacity(0.22), radius: 10, y: 3)
+        .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        .position(x: width - diameter / 2 - 6, y: y)
+        .gesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { v in
+                    ballFraction = min(max(v.location.y / max(height, 1), 0.12), 0.92)
+                }
+        )
+        .onTapGesture { tab.expandChrome() }
+    }
+
+    // MARK: - 底部工具栏（AdsPower BrowserBottomToolbar 对应物）
+
+    /// 贴底实面工具栏：‹ › 地址栏 刷新 标签 详情，全在同一条里；
+    /// 地址编辑中切换成「地址栏 + 取消」（AdsPower 的 onEdit/onCancel 形态）。
+    private func adsToolbar(_ session: BrowserSession, _ tab: TabSession) -> some View {
+        HStack(spacing: 2) {
+            if !addressFocused {
+                Button { tab.webView.goBack() } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 44)
+                }
+                .disabled(!tab.canGoBack)
+                .opacity(tab.canGoBack ? 1 : 0.35)
+
+                Button { tab.webView.goForward() } label: {
+                    Image(systemName: "chevron.forward")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 44)
+                }
+                .disabled(!tab.canGoForward)
+                .opacity(tab.canGoForward ? 1 : 0.35)
+            }
+
+            // 地址区：浅灰圆角输入框（AdsPower 的地址栏样式），左对齐
+            HStack(spacing: 6) {
+                Image(systemName: tab.webView.url?.scheme == "https" ? "lock.fill" : "magnifyingglass")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                TextField("搜索或输入网站", text: Binding(
+                    get: { tab.urlText },
+                    set: { tab.urlText = $0 }
+                ))
+                .textFieldStyle(.plain)
+                .autocapitalization(.none)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .focused($addressFocused)
+                .onSubmit { session.load(tab.urlText, in: tab) }
+
+                if tab.isLoading {
+                    Button { tab.webView.stopLoading() } label: {
+                        Image(systemName: "xmark").font(.caption.weight(.bold))
+                    }
+                } else if tab.webView.url != nil && !addressFocused {
+                    Button { session.load(tab.urlText, in: tab) } label: {
+                        Image(systemName: "arrow.clockwise").font(.caption.weight(.bold))
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 38)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(maxWidth: .infinity)
+
+            if addressFocused {
+                Button("取消") {
+                    tab.urlText = tab.webView.url?.absoluteString ?? tab.urlText
+                    addressFocused = false
+                }
+                .font(.body)
+                .foregroundStyle(AdsTheme.brand)
+                .padding(.horizontal, 6)
+            } else {
+                // 标签页总览 + 数量
+                Button {
+                    session.showTabSwitcher = true
+                } label: {
+                    Image(systemName: "square.on.square")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 44)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if session.tabs.count > 1 {
+                        Text("\(session.tabs.count)")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(AdsTheme.brand, in: Capsule())
+                            .offset(x: 1, y: 3)
+                    }
+                }
+
+                // 详情按钮：打开环境操作表（AdsPower 的 onDetails）
+                Button {
+                    showEnvActions = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 38, height: 44)
+                }
             }
         }
-        Section {
-            Button {
-                session.showTabSwitcher = true
-            } label: {
-                Label("管理标签页（\(session.tabs.count)）", systemImage: "square.on.square")
-            }
-            Button {
-                session.newTab(url: session.profile.startURL)
-            } label: {
-                Label("新建标签页", systemImage: "plus.square")
-            }
-        }
-        Section {
-            Button(role: .destructive) {
-                Task { await session.clearData() }
-            } label: {
-                Label("清除本环境全部数据", systemImage: "trash")
-            }
-            Button(role: .destructive, action: onClose) {
-                Label("关闭环境", systemImage: "xmark.circle")
-            }
-        }
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+        .background(
+            AdsTheme.surface
+                .shadow(color: Color.black.opacity(0.10), radius: 10, y: -2)
+                .ignoresSafeArea(edges: .bottom)
+        )
     }
 
     private func errorBanner(_ text: String, session: BrowserSession, tab: TabSession) -> some View {
@@ -268,145 +394,165 @@ struct BrowserView: View {
                 session.load(tab.urlText, in: tab)
             }
             .font(.caption.weight(.semibold))
+            .foregroundStyle(AdsTheme.brand)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Color.orange.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
     }
+}
 
-    // MARK: 底部
+// MARK: - 环境操作表（AdsPower BrowserEnvironmentActionsSheet 对应物）
 
-    private func floatingBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        Group {
-            if tab.chromeCollapsed {
-                collapsedBottomBar(session, tab)
-            } else {
-                expandedBottomBar(session, tab)
+struct EnvironmentActionsSheet: View {
+    @ObservedObject var session: BrowserSession
+    let profile: BrowserProfile
+    let geoLine: String
+    var onCloseEnv: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetHandle()
+            HStack(spacing: 12) {
+                ProfileAvatar(profile: profile, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name).font(.headline)
+                    Text(geoLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
             }
-        }
-        .animation(.easeInOut(duration: 0.22), value: tab.chromeCollapsed)
-    }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
 
-    /// 收起态（Safari 式）：只剩一条小胶囊，显示当前域名；点它展开，
-    /// 右边小圆按钮照样能打开标签页总览。
-    private func collapsedBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        HStack(spacing: 10) {
-            Spacer()
-            Button { tab.expandChrome() } label: {
-                Text(tab.webView.url?.host ?? tab.urlText)
-                    .font(.footnote.weight(.medium))
-                    .lineLimit(1)
+            List {
+                Section("指纹检测") {
+                    ForEach(BrowserSession.detectorURLs, id: \.1) { item in
+                        Button(item.0) {
+                            dismiss()
+                            session.load(item.1)
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+                Section {
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            session.showTabSwitcher = true
+                        }
+                    } label: {
+                        Label("管理标签页（\(session.tabs.count)）", systemImage: "square.on.square")
+                    }
+                    Button {
+                        dismiss()
+                        session.newTab(url: session.profile.startURL)
+                    } label: {
+                        Label("新建标签页", systemImage: "plus.square")
+                    }
+                }
+                Section {
+                    Button(role: .destructive) {
+                        dismiss()
+                        Task { await session.clearData() }
+                    } label: {
+                        Label("清除本环境全部数据", systemImage: "trash")
+                    }
+                    Button(role: .destructive) {
+                        dismiss()
+                        onCloseEnv()
+                    } label: {
+                        Label("关闭环境", systemImage: "xmark.circle")
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.hidden)
+    }
+}
+
+// MARK: - 起始页（AdsPower BrowserStartPage 对应物）
+
+struct StartPageView: View {
+    let profile: BrowserProfile
+    var onOpen: (String) -> Void
+
+    private let shortcuts: [(String, String, String)] = [
+        // (名称, 网址, SF Symbol)
+        ("BrowserScan", "https://www.browserscan.net", "shield.checkered"),
+        ("IP 查询", "https://ip.sb", "network"),
+        ("Google", "https://www.google.com", "magnifyingglass"),
+        ("YouTube", "https://www.youtube.com", "play.rectangle.fill"),
+        ("TikTok", "https://www.tiktok.com", "music.note"),
+        ("Instagram", "https://www.instagram.com", "camera.fill"),
+        ("X", "https://x.com", "at"),
+        ("GitHub", "https://github.com", "chevron.left.forwardslash.chevron.right")
+    ]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.94, green: 0.96, blue: 1.0)
+            ScrollView {
+                VStack(spacing: 22) {
+                    VStack(spacing: 10) {
+                        AdsPowerMark(size: 54)
+                        Text(profile.name)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(AdsTheme.navy)
+                        Text("在下方地址栏搜索或输入网址")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 64)
+
+                    // BrowserScan 检测卡（AdsPower 起始页的官方检测入口对应物）
+                    Button { onOpen("https://www.browserscan.net") } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "shield.checkered")
+                                .font(.title3).foregroundStyle(AdsTheme.brand)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("BrowserScan 指纹检测").font(.subheadline.weight(.semibold))
+                                Text("检查这个环境的指纹一致性")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption).foregroundStyle(.tertiary)
+                        }
+                        .padding(14)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.05), radius: 6, y: 2)
+                    }
+                    .buttonStyle(.plain)
                     .padding(.horizontal, 16)
-                    .frame(height: 34)
-            }
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
-            Button { session.showTabSwitcher = true } label: {
-                Image(systemName: "square.on.square")
-                    .font(.footnote.weight(.semibold))
-                    .frame(width: 34, height: 34)
-            }
-            .background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-            .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
-            Spacer()
-        }
-    }
 
-    /// Safari 式展开态：整条底栏是 ONE 颗悬浮玻璃胶囊，
-    /// ‹ › 地址 分享 标签 ··· 全在同一条里，不再拆成几个圆按钮。
-    private func expandedBottomBar(_ session: BrowserSession, _ tab: TabSession) -> some View {
-        HStack(spacing: 2) {
-            Button { tab.webView.goBack() } label: {
-                Image(systemName: "chevron.backward")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 38, height: 44)
-            }
-            .disabled(!tab.canGoBack)
-            .opacity(tab.canGoBack ? 1 : 0.35)
-
-            Button { tab.webView.goForward() } label: {
-                Image(systemName: "chevron.forward")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 38, height: 44)
-            }
-            .disabled(!tab.canGoForward)
-            .opacity(tab.canGoForward ? 1 : 0.35)
-
-            // 地址区：胶囊内嵌的输入区，居中显示（Safari 的样子）
-            HStack(spacing: 6) {
-                Image(systemName: tab.webView.url?.scheme == "https" ? "lock.fill" : "magnifyingglass")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                TextField("搜索或输入网站", text: Binding(
-                    get: { tab.urlText },
-                    set: { tab.urlText = $0 }
-                ))
-                .textFieldStyle(.plain)
-                .multilineTextAlignment(.center)
-                .autocapitalization(.none)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .submitLabel(.go)
-                .onSubmit { session.load(tab.urlText, in: tab) }
-
-                if tab.isLoading {
-                    Button { tab.webView.stopLoading() } label: {
-                        Image(systemName: "xmark").font(.caption.weight(.bold))
+                    LazyVGrid(columns: columns, spacing: 16) {
+                        ForEach(shortcuts, id: \.1) { item in
+                            Button { onOpen(item.1) } label: {
+                                VStack(spacing: 7) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .fill(Color.white)
+                                            .shadow(color: Color.black.opacity(0.05), radius: 5, y: 2)
+                                        Image(systemName: item.2)
+                                            .font(.title3)
+                                            .foregroundStyle(AdsTheme.navy)
+                                    }
+                                    .frame(height: 54)
+                                    Text(item.0)
+                                        .font(.caption2)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                } else if tab.webView.url != nil {
-                    Button { session.load(tab.urlText, in: tab) } label: {
-                        Image(systemName: "arrow.clockwise").font(.caption.weight(.bold))
-                    }
+                    .padding(.horizontal, 16)
                 }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
-            .background(Color.primary.opacity(0.06), in: Capsule())
-            .frame(maxWidth: .infinity)
-
-            // 分享（Safari 底栏的固定位置之一）
-            if let url = tab.webView.url {
-                ShareLink(item: url) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 38, height: 44)
-                }
-            }
-
-            // 标签页总览 + 数量
-            Button {
-                session.showTabSwitcher = true
-            } label: {
-                Image(systemName: "square.on.square")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 38, height: 44)
-            }
-            .overlay(alignment: .topTrailing) {
-                if session.tabs.count > 1 {
-                    Text("\(session.tabs.count)")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(Color.accentColor, in: Capsule())
-                        .offset(x: 1, y: 3)
-                }
-            }
-
-            // ··· 菜单：环境信息、检测、数据、关闭环境都在这
-            Menu {
-                safariMenuContent(session)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 38, height: 44)
             }
         }
-        .padding(.horizontal, 6)
-        .frame(height: 52)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .shadow(color: Color.black.opacity(0.14), radius: 12, y: 4)
     }
 }
 
@@ -442,8 +588,8 @@ struct TabSwitcherView: View {
                 }
                 .padding(14)
             }
-            // Safari 标签总览是素面模糊底，不要彩色渐变
-            .background(Rectangle().fill(.ultraThinMaterial).ignoresSafeArea())
+            // AdsPower 式实面底（标签表带缩略图 + 搜索）
+            .background(Color(UIColor.systemGroupedBackground).ignoresSafeArea())
             .searchable(text: $tabSearch, prompt: "搜索标签页")
             .navigationTitle("\(session.tabs.count) 个标签页")
             .navigationBarTitleDisplayMode(.inline)
@@ -473,17 +619,18 @@ struct TabSwitcherView: View {
                             .font(.body.weight(.semibold))
                             .frame(width: 44, height: 44)
                     }
-                    .background(.ultraThinMaterial, in: Circle())
+                    .background(AdsTheme.card, in: Circle())
                     .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-                    .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+                    .shadow(color: Color.black.opacity(0.10), radius: 8, y: 2)
                     Spacer()
                     Button("完成") { dismiss() }
                         .font(.body.weight(.semibold))
+                        .foregroundStyle(AdsTheme.brand)
                         .padding(.horizontal, 18)
                         .frame(height: 44)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .background(AdsTheme.card, in: Capsule())
                         .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
-                        .shadow(color: Color.black.opacity(0.12), radius: 8, y: 2)
+                        .shadow(color: Color.black.opacity(0.10), radius: 8, y: 2)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
@@ -530,7 +677,7 @@ struct TabSwitcherView: View {
 
             HStack(spacing: 5) {
                 if isCurrent {
-                    Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                    Circle().fill(AdsTheme.brand).frame(width: 6, height: 6)
                 }
                 Text(tab.title)
                     .font(.caption.weight(isCurrent ? .semibold : .regular))
@@ -539,9 +686,9 @@ struct TabSwitcherView: View {
             }
             .padding(.horizontal, 9).padding(.vertical, 7)
         }
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .background(AdsTheme.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14)
-            .stroke(isCurrent ? Color.accentColor : Color.primary.opacity(0.10),
+            .stroke(isCurrent ? AdsTheme.brand : Color.primary.opacity(0.10),
                     lineWidth: isCurrent ? 1.5 : 0.5))
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .contentShape(RoundedRectangle(cornerRadius: 14))

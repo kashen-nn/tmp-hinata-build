@@ -253,26 +253,37 @@ final class BrowserSession: ObservableObject {
 
         config.userContentController.add(FormMessageHandler(store: formStore), name: "hbForm")
 
-        // 语言层先单独注入：与引擎分开执行，引擎中途抛错也波及不到它
+        // 指纹栈（AdsPower 式模块组合，2026-12-03 起取代 Octo 引擎）：
+        // 一次注入、文档开始、所有 frame；每条标签页共用同一份配置。
+        // 定位坐标：环境里手动填的优先，其次出口 IP 定位结果。
+        let geoLat: Double?
+        let geoLon: Double?
+        if let la = profile.geoLatitude, let lo = profile.geoLongitude {
+            geoLat = la; geoLon = lo
+        } else {
+            geoLat = geo?.latitude; geoLon = geo?.longitude
+        }
         let langScript = WKUserScript(
-            source: FingerprintScript.languageLayer(language: profile.locale ?? profile.language, seed: profile.seed),
+            source: FingerprintScript.languageLayer(
+                language: profile.locale ?? profile.language, seed: profile.seed,
+                acceptLanguage: profile.acceptLanguageHeader, timezone: profile.timezoneID,
+                webglVendor: profile.webGLVendor, webglRenderer: profile.webGLRenderer,
+                platform: profile.platform, hardwareConcurrency: profile.hardwareConcurrency,
+                deviceMemory: profile.deviceMemory, screenWidth: profile.screenWidth,
+                screenHeight: profile.screenHeight, devicePixelRatio: profile.devicePixelRatio,
+                webrtcMode: profile.webrtcMode, webrtcIP: geo?.ip ?? "",
+                geoLatitude: geoLat, geoLongitude: geoLon),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(langScript)
 
-        // 指纹脚本：每条标签页都会注入（同一份配置，天然一致）
-        let script = WKUserScript(
-            source: FingerprintScript.source(for: profile, geo: geo),
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false)
-        config.userContentController.addUserScript(script)
-
-        // 表单捕获：独立脚本（原拼在指纹脚本尾部，现拆开保持注入逐字对齐）
+        // 表单捕获：独立脚本（字段经消息处理器直送原生侧存储）
         let formScript = WKUserScript(
             source: FingerprintScript.formCaptureSource,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(formScript)
+
 
         // UA 是配置级，所有标签页统一
         config.applicationNameForUserAgent = ""

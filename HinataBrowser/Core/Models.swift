@@ -149,6 +149,10 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     /// 地区（Octo MobileConfigDTO 的 locale 字段），如 ja-JP；nil = 用 language。
     var locale: String? = nil
     var timezoneID: String = "Asia/Tokyo"
+    /// 手动地理坐标（AdsPower ProfileDTO 的 manualLatitude/manualLongitude）：
+    /// 两项都填才生效，优先于出口 IP 定位；都空 = 用定位结果。
+    var geoLatitude: Double? = nil
+    var geoLongitude: Double? = nil
     var screenWidth: Int = 393
     var screenHeight: Int = 852
     var devicePixelRatio: Double = 3.0
@@ -327,7 +331,7 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
 extension BrowserProfile {
     enum CodingKeys: String, CodingKey {
         case id, name, group, notes, tags, startURL, presetID, userAgent, platform, language,
-             languagesManual, locale,
+             languagesManual, locale, geoLatitude, geoLongitude,
              timezoneID, screenWidth, screenHeight, devicePixelRatio,
              hardwareConcurrency, deviceMemory, webGLVendor, webGLRenderer,
              canvasNoise, audioNoise, webrtcMode, hardenDescriptors, autoRotateFingerprint, blockWebRTC,
@@ -350,6 +354,8 @@ extension BrowserProfile {
         platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? d.platform
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? d.language
         languagesManual = try c.decodeIfPresent([String].self, forKey: .languagesManual) ?? nil
+        geoLatitude = try c.decodeIfPresent(Double.self, forKey: .geoLatitude) ?? nil
+        geoLongitude = try c.decodeIfPresent(Double.self, forKey: .geoLongitude) ?? nil
         locale = try c.decodeIfPresent(String.self, forKey: .locale) ?? nil
         timezoneID = try c.decodeIfPresent(String.self, forKey: .timezoneID) ?? d.timezoneID
         screenWidth = try c.decodeIfPresent(Int.self, forKey: .screenWidth) ?? d.screenWidth

@@ -7,6 +7,7 @@ struct ContentView: View {
     @StateObject private var sync = SyncService.shared
     @StateObject private var automation = AutomationRouter.shared
     @EnvironmentObject private var appRouter: AppRouter
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var search = ""
     @State private var selectedIDs: Set<UUID> = []
@@ -35,18 +36,22 @@ struct ContentView: View {
                 Color.clear.frame(width: 0, height: 0)
                     .sheet(isPresented: $creating) {
                         ProfileEditorView(profile: BrowserProfile()) { store.add($0) }
+                            .tint(AdsTheme.brand)
                     }
                 Color.clear.frame(width: 0, height: 0)
                     .sheet(item: $editing) { p in
                         ProfileEditorView(profile: p) { store.update($0) }
+                            .tint(AdsTheme.brand)
                     }
                 Color.clear.frame(width: 0, height: 0)
                     .sheet(isPresented: $showSettings) {
                         SettingsView(store: store, sync: sync)
+                            .tint(AdsTheme.brand)
                     }
                 Color.clear.frame(width: 0, height: 0)
                     .sheet(isPresented: $showBatch) {
                         BatchPlansView(store: store)
+                            .tint(AdsTheme.brand)
                     }
                 Color.clear.frame(width: 0, height: 0)
                     .fullScreenCover(item: $appRouter.openedProfile) { p in
@@ -63,10 +68,8 @@ struct ContentView: View {
                                   allowsMultipleSelection: false) { result in
                         handleImport(result)
                     }
-                // 玻璃底色：柔和渐变垫在列表后面，行卡片透出磨砂感
-                LinearGradient(colors: [Color.indigo.opacity(0.22), Color.teal.opacity(0.12),
-                                        Color.blue.opacity(0.16)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                // AdsPower 式氛围底色：浅蓝白渐变，卡片是实面白卡
+                AdsTheme.ambientBackground(colorScheme)
                     .ignoresSafeArea()
 
                 listBody
@@ -74,28 +77,42 @@ struct ContentView: View {
                 if let toast {
                     Text(toast)
                         .font(.footnote.weight(.medium))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().stroke(Color.secondary.opacity(0.2)))
+                        .background(AdsTheme.navy, in: Capsule())
+                        .shadow(color: Color.black.opacity(0.18), radius: 10, y: 3)
                         .padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .navigationTitle("环境")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        AdsPowerMark(size: 24)
+                        Text("环境")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(colorScheme == .dark ? Color.primary : AdsTheme.navy)
+                    }
+                }
+            }
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "搜索名称 / 分组 / 标签")
             .environment(\.editMode, $editMode)
             .toolbar { toolbarContent }
             .safeAreaInset(edge: .top) {
-                Picker("筛选", selection: $filter) {
-                    ForEach(ListFilter.allCases) { Text($0.rawValue).tag($0) }
+                // AdsPower 式筛选 chips（取代系统分段控件）
+                HStack(spacing: 8) {
+                    ForEach(ListFilter.allCases) { f in
+                        FilterChip(title: f.rawValue, isSelected: filter == f) {
+                            filter = f
+                        }
+                    }
+                    Spacer()
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal)
-                .padding(.bottom, 6)
-                .background(.ultraThinMaterial)
+                .padding(.vertical, 8)
             }
             .onChange(of: automation.pendingOpen) { _, req in
                 guard let req else { return }
@@ -127,7 +144,7 @@ struct ContentView: View {
                     Section(group) {
                         ForEach(items.filter { ($0.group.isEmpty ? "默认" : $0.group) == group }) { p in
                             profileRow(p)
-                                .listRowBackground(Color.primary.opacity(0.05))
+                                .listRowBackground(AdsTheme.card)
                         }
                     }
                 }
@@ -169,7 +186,8 @@ struct ContentView: View {
                 .multilineTextAlignment(.center)
             if store.profiles.isEmpty {
                 Button("新建第一个环境") { creating = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AdsPrimaryButtonStyle())
+                    .frame(maxWidth: 260)
             }
         }
         .padding()
@@ -188,12 +206,10 @@ struct ContentView: View {
                 if editMode == .active {
                     Image(systemName: selectedIDs.contains(p.id) ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
-                        .foregroundStyle(selectedIDs.contains(p.id) ? Color.blue : Color.secondary)
+                        .foregroundStyle(selectedIDs.contains(p.id) ? AdsTheme.brand : Color.secondary)
                 }
-                // 左侧状态圆点：出口 IP 是否已知
-                Circle()
-                    .fill(p.lastExitIP.isEmpty ? Color.secondary.opacity(0.35) : Color.green)
-                    .frame(width: 8, height: 8)
+                // AdsPower 卡片头像：每环境一个固定强调色
+                ProfileAvatar(profile: p)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(p.name).font(.headline).foregroundStyle(.primary)
@@ -211,6 +227,10 @@ struct ContentView: View {
                 }
                 Spacer()
                 if editMode == .inactive {
+                    // 右侧盾牌徽章：出口已知 = 绿色盾勾（AdsPower 卡片的标志元素）
+                    Image(systemName: p.lastExitIP.isEmpty ? "shield" : "shield.checkered")
+                        .font(.body)
+                        .foregroundStyle(p.lastExitIP.isEmpty ? Color.secondary.opacity(0.5) : Color.green)
                     Image(systemName: "chevron.right")
                         .font(.caption).foregroundStyle(.tertiary)
                 }
