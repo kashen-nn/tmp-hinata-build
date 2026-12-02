@@ -107,6 +107,7 @@ struct ProfileEditorView: View {
             }
 
             Section {
+                Toggle("每次打开自动换指纹", isOn: $profile.autoRotateFingerprint)
                 Toggle("硬化属性描述符", isOn: $profile.hardenDescriptors)
                 Picker("WebRTC", selection: $profile.webrtcMode) {
                     Text("按 IP 替换").tag("altered")

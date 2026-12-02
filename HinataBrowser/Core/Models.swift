@@ -162,6 +162,12 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     var webrtcMode: String = "altered"
     /// 是否硬化属性描述符（去掉可被探测的覆写痕迹）
     var hardenDescriptors: Bool = true
+    /// 每次打开环境自动换一套指纹：会话级随机种子驱动 UA 版本变体、
+    /// WebRTC 本地 IP、Canvas/音频噪声；存档里的指纹本身不改，
+    /// 关掉开关即回到同一环境永远同一套的固定模式
+    var autoRotateFingerprint: Bool = true
+    /// 本次会话的临时种子（不进 CodingKeys，永不持久化）
+    var sessionSeed: Int? = nil
     /// 兼容旧版导入
     var blockWebRTC: Bool = true
     var proxyType: ProxyType = .none
@@ -180,6 +186,7 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
 
     /// 每个环境稳定的指纹种子：同环境永远同一套指纹，跨环境不同
     var seed: Int {
+        if let sessionSeed { return sessionSeed }
         let bytes = withUnsafeBytes(of: id.uuid) { Array($0) }
         var v = 0
         for b in bytes.prefix(4) { v = (v << 8) | Int(b) }
@@ -323,7 +330,7 @@ extension BrowserProfile {
              languagesManual, locale,
              timezoneID, screenWidth, screenHeight, devicePixelRatio,
              hardwareConcurrency, deviceMemory, webGLVendor, webGLRenderer,
-             canvasNoise, audioNoise, webrtcMode, hardenDescriptors, blockWebRTC,
+             canvasNoise, audioNoise, webrtcMode, hardenDescriptors, autoRotateFingerprint, blockWebRTC,
              proxyType, proxyHost, proxyPort, proxyUser, proxyPass,
              lastExitIP, lastExitCountry, lastExitCity,
              createdAt, lastUsedAt, isFavorite, archived
@@ -355,6 +362,7 @@ extension BrowserProfile {
         canvasNoise = try c.decodeIfPresent(Bool.self, forKey: .canvasNoise) ?? d.canvasNoise
         audioNoise = try c.decodeIfPresent(Bool.self, forKey: .audioNoise) ?? d.audioNoise
         hardenDescriptors = try c.decodeIfPresent(Bool.self, forKey: .hardenDescriptors) ?? d.hardenDescriptors
+        autoRotateFingerprint = try c.decodeIfPresent(Bool.self, forKey: .autoRotateFingerprint) ?? d.autoRotateFingerprint
         blockWebRTC = try c.decodeIfPresent(Bool.self, forKey: .blockWebRTC) ?? d.blockWebRTC
         if let mode = try c.decodeIfPresent(String.self, forKey: .webrtcMode) {
             webrtcMode = mode

@@ -908,21 +908,180 @@ importScripts(`+JSON.stringify(i)+");",s=Me(i)+l,c=new Blob([s],{type:"applicati
     /// 引擎脚本中途抛错也波及不到它。内容 = fingerprint-suite 的 Intl 代理
     /// + Date/Number/String 的 toLocale* 内建方法包裹（不经过 Intl 对象，
     /// 引擎锁住 Intl 时这层仍生效）+ defineProperty 版构造器回退。
-    static func languageLayer(language: String) -> String {
+    static func languageLayer(language: String, seed: Int) -> String {
         let safe = language
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         // Worker 作用域里没有 WKUserScript：把语言层源码（带 worker shim）
         // 作为字符串交给页面侧的 Worker 钩子，由它前置进每个经典 Worker。
-        let plain = "const LOC = \"" + safe + "\";\n" + suiteUtils + "\n" + languageDriver
+        let seedLine = "const __HB_SEED = \(seed);\n"
+        let plain = "const LOC = \"" + safe + "\";\n" + seedLine + suiteUtils + "\n" + languageDriver + "\n" + noiseLayer
         let workerSrc = "var window = (typeof window !== \"undefined\") ? window : self;\n" + plain + "\n" + workerDateFix + "\n"
         var workerLiteral = "\"\""
         if let data = try? JSONEncoder().encode(workerSrc),
            let encoded = String(data: data, encoding: .utf8) {
             workerLiteral = encoded
         }
-        return ";(() => {\nconst LOC = \"" + safe + "\";\nconst __HB_WORKER_SRC = " + workerLiteral + ";\n" + suiteUtils + "\n" + languageDriver + "\n" + workerHook + "\n})();"
+        return ";(() => {\nconst LOC = \"" + safe + "\";\n" + seedLine + "const __HB_WORKER_SRC = " + workerLiteral + ";\n" + suiteUtils + "\n" + languageDriver + "\n" + noiseLayer + "\n" + workerHook + "\n})();"
     }
+
+    /// 噪声层：种子驱动的 Canvas/音频确定性噪声（随语言层一起进页面
+    /// 与 Worker）。种子 = 本次会话种子：开自动换指纹时每次打开都
+    /// 不同，关掉时退回环境 ID 派生的固定种子。
+    private static let noiseLayer = #"""
+        // Seeded fingerprint noise — canvas + audio.
+        // Runs inside languageLayer() after the Intl driver (page) and inside
+        // the worker bootstrap after workerDateFix. __HB_SEED is in scope.
+        // Deterministic per seed: same content -> same output within a
+        // session; a different seed -> a different canvas/audio hash.
+        // Wrappers are registered with the Intl driver's camouflage
+        // registrar (Function.prototype.toString.__hbReg) so their
+        // toString stays native-looking, and keep the original name.
+        (() => {
+          try {
+            var SEED = (typeof __HB_SEED === "number" ? __HB_SEED : 0) >>> 0;
+            if (!SEED) return;
+            var reg = null;
+            try { reg = Function.prototype.toString.__hbReg || null; } catch (e) {}
+            function camouflage(fn, name, len) {
+              try { Object.defineProperty(fn, "name", { value: name }); } catch (e) {}
+              if (typeof len === "number") {
+                try { Object.defineProperty(fn, "length", { value: len }); } catch (e) {}
+              }
+              if (reg) { try { reg(fn, "function " + name + "() { [native code] }"); } catch (e) {} }
+              else {
+                try { fn.toString = function () { return "function " + name + "() { [native code] }"; }; } catch (e) {}
+              }
+            }
+            function mulberry(seed) {
+              var a = seed >>> 0;
+              return function () {
+                a = (a + 0x6D2B79F5) | 0;
+                var t = Math.imul(a ^ (a >>> 15), 1 | a);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+              };
+            }
+            // Flip the low bit of ~1.5% of pixels (one channel each). The
+            // pattern depends only on (seed, width, height), so repeated
+            // reads of the same canvas agree with each other.
+            function perturbPixels(data, w, h) {
+              var rand = mulberry((SEED ^ Math.imul(w, 2654435761) ^ Math.imul(h, 40503)) >>> 0);
+              for (var i = 0; i < data.length; i += 4) {
+                if (rand() < 0.0156) {
+                  var c = (rand() * 3) | 0;
+                  data[i + c] = data[i + c] ^ 1;
+                }
+              }
+            }
+
+            // ---- Canvas 2D readback ----
+            // Originals are captured per context class before wrapping, so the
+            // encoding path below can read the copy with the matching original
+            // (perturbing exactly once, identically to the direct-read path).
+            var origGID = { page: null, off: null };
+            function wrapGetImageData(proto, slot) {
+              if (!proto || typeof proto.getImageData !== "function") return;
+              var orig = proto.getImageData;
+              origGID[slot] = orig;
+              var w = function () {
+                var img = orig.apply(this, arguments);
+                try { perturbPixels(img.data, img.width, img.height); } catch (e) {}
+                return img;
+              };
+              camouflage(w, "getImageData", orig.length);
+              proto.getImageData = w;
+            }
+            if (typeof CanvasRenderingContext2D !== "undefined") wrapGetImageData(CanvasRenderingContext2D.prototype, "page");
+            if (typeof OffscreenCanvasRenderingContext2D !== "undefined") wrapGetImageData(OffscreenCanvasRenderingContext2D.prototype, "off");
+
+            // ---- Canvas encoding (toDataURL / toBlob / convertToBlob) ----
+            // Encode a perturbed copy so the visible canvas is never altered.
+            function perturbedCopy(canvas) {
+              var w = canvas.width, h = canvas.height;
+              if (!w || !h) return null;
+              try {
+                var copy, ctx, gid;
+                if (typeof HTMLCanvasElement !== "undefined" && canvas instanceof HTMLCanvasElement) {
+                  copy = document.createElement("canvas");
+                  gid = origGID.page;
+                } else if (typeof OffscreenCanvas !== "undefined") {
+                  copy = new OffscreenCanvas(w, h);
+                  gid = origGID.off || origGID.page;
+                } else return null;
+                if (!gid) return null;
+                copy.width = w; copy.height = h;
+                ctx = copy.getContext("2d");
+                if (!ctx) return null;
+                ctx.drawImage(canvas, 0, 0);
+                var img = gid.call(ctx, 0, 0, w, h);
+                perturbPixels(img.data, w, h);
+                ctx.putImageData(img, 0, 0);
+                return copy;
+              } catch (e) { return null; }
+            }
+            if (typeof HTMLCanvasElement !== "undefined") {
+              var hp = HTMLCanvasElement.prototype;
+              if (typeof hp.toDataURL === "function") {
+                var origURL = hp.toDataURL;
+                var wURL = function () {
+                  var c = perturbedCopy(this);
+                  return c ? origURL.apply(c, arguments) : origURL.apply(this, arguments);
+                };
+                camouflage(wURL, "toDataURL", origURL.length);
+                hp.toDataURL = wURL;
+              }
+              if (typeof hp.toBlob === "function") {
+                var origBlob = hp.toBlob;
+                var wBlob = function () {
+                  var c = perturbedCopy(this);
+                  return c ? origBlob.apply(c, arguments) : origBlob.apply(this, arguments);
+                };
+                camouflage(wBlob, "toBlob", origBlob.length);
+                hp.toBlob = wBlob;
+              }
+            }
+            if (typeof OffscreenCanvas !== "undefined" && typeof OffscreenCanvas.prototype.convertToBlob === "function") {
+              var op = OffscreenCanvas.prototype;
+              var origConv = op.convertToBlob;
+              var wConv = function () {
+                var c = perturbedCopy(this);
+                return c ? origConv.apply(c, arguments) : origConv.apply(this, arguments);
+              };
+              camouflage(wConv, "convertToBlob", origConv.length);
+              op.convertToBlob = wConv;
+            }
+
+            // ---- Audio (OfflineAudioContext fingerprint reads) ----
+            // Epsilon noise on getChannelData, once per (buffer, channel):
+            // deterministic from the seed, far below audibility.
+            if (typeof AudioBuffer !== "undefined" && typeof AudioBuffer.prototype.getChannelData === "function") {
+              var aproto = AudioBuffer.prototype;
+              var origChan = aproto.getChannelData;
+              var doneChannels = (typeof WeakMap !== "undefined") ? new WeakMap() : null;
+              var wChan = function (channel) {
+                var data = origChan.apply(this, arguments);
+                try {
+                  if (doneChannels) {
+                    var rec = doneChannels.get(this);
+                    if (!rec) { rec = {}; doneChannels.set(this, rec); }
+                    if (!rec[channel]) {
+                      rec[channel] = true;
+                      var rand = mulberry((SEED ^ Math.imul((channel | 0) + 1, 2246822519) ^ Math.imul(data.length, 3266489917)) >>> 0);
+                      for (var i = 0; i < data.length; i++) {
+                        data[i] = data[i] + (rand() - 0.5) * 0.000002;
+                      }
+                    }
+                  }
+                } catch (e) {}
+                return data;
+              };
+              camouflage(wChan, "getChannelData", origChan.length);
+              aproto.getChannelData = wChan;
+            }
+          } catch (e) {}
+        })();
+        """#
 
     private static let languageDriver = #"""
         // Intl driver v3 — runs inside languageLayer() right after suiteUtils.

@@ -255,7 +255,7 @@ final class BrowserSession: ObservableObject {
 
         // 语言层先单独注入：与引擎分开执行，引擎中途抛错也波及不到它
         let langScript = WKUserScript(
-            source: FingerprintScript.languageLayer(language: profile.locale ?? profile.language),
+            source: FingerprintScript.languageLayer(language: profile.locale ?? profile.language, seed: profile.seed),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(langScript)

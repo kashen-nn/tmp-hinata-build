@@ -144,7 +144,20 @@ struct BrowserView: View {
         }
     }
 
-    private func openSession(with effective: BrowserProfile, geo: GeoResult?) {
+    private func openSession(with effectiveIn: BrowserProfile, geo: GeoResult?) {
+        // 每次打开自动换指纹（编辑页可关）：给本次会话掷一个新种子，
+        // UA 版本变体、WebRTC 本地 IP、Canvas/音频噪声都由种子派生，
+        // 整套一起换；存档里的指纹不改，关掉开关即回到固定模式
+        var effective = effectiveIn
+        if effective.autoRotateFingerprint {
+            let s = Int.random(in: 1...1_999_999_999)
+            effective.sessionSeed = s
+            // UA 只在还是预设原版时才换变体，用户手改过的 UA 不碰
+            if DevicePreset.stockPreset(forUserAgent: effective.userAgent) != nil {
+                effective.userAgent = DevicePreset.named(effective.presetID)
+                    .variantUserAgent(seed: s)
+            }
+        }
         // 请求头语言对齐：BrowserScan 顶部那行 language 读的是请求头
         // Accept-Language（v9 真机 A/B 实证：不写时它就是系统 zh-CN，
         // 与 JS 层无关）。Octo 是原生 App 不写这一项，但在 LC 里宿主
