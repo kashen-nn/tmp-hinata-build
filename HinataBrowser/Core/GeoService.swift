@@ -78,21 +78,30 @@ enum GeoService {
     // MARK: - 解析
 
     static func resolve(for profile: BrowserProfile) async -> GeoResult? {
-        // 三个源并行查，谁先回来用谁。旧实现是串行轮询（单源超时 10 秒，
-        // 最坏 30 秒才打开窗口），用户点开环境像卡死。
+        // 三个源全部等回来，按国家码多数表决后才采用。
+        // 旧实现谁先回用谁：单个源把出口国家定错（真机实测：加拿大/澳洲
+        // 出口被定成 VN），错误语言就被缓存并写回环境，之后一直错。
+        // 现在至少两个源国家一致才采用；无多数宁可不用（沿用环境已存值）。
         let session = makeSession(for: profile)
-        return await withTaskGroup(of: GeoResult?.self) { group in
+        let results: [GeoResult] = await withTaskGroup(of: GeoResult?.self) { group in
             group.addTask { await queryIpApiCo(session: session) }
             group.addTask { await queryIpInfo(session: session) }
             group.addTask { await queryIpApiCom(session: session) }
+            var acc: [GeoResult] = []
             for await r in group {
-                if let r {
-                    group.cancelAll()
-                    return r
-                }
+                if let r { acc.append(r) }
             }
-            return nil
+            return acc
         }
+        guard !results.isEmpty else { return nil }
+        if results.count == 1 { return results[0] }
+        var counts: [String: Int] = [:]
+        for r in results where !r.countryCode.isEmpty {
+            counts[r.countryCode, default: 0] += 1
+        }
+        guard let winner = counts.max(by: { $0.value < $1.value }),
+              winner.value >= 2 else { return nil }
+        return results.first { $0.countryCode == winner.key }
     }
 
     // MARK: - 定位缓存（重进环境秒开）
