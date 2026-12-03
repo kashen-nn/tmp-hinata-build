@@ -242,10 +242,22 @@ struct BrowserView: View {
                         }
                         .ignoresSafeArea(edges: .top)
                     }
+
+                    // 首屏就失败（还没有任何已提交页面）：整页失败视图
+                    // （AdsPower BrowserNavigationFailureView 对应物），
+                    // 盖住起始页；已有内容后的失败仍走顶部横幅。
+                    if tab.webView.url == nil, let err = tab.errorText {
+                        NavigationFailureView(message: err, target: tab.urlText) {
+                            tab.errorText = nil
+                            session.load(tab.urlText, in: tab)
+                        }
+                        .ignoresSafeArea(edges: .top)
+                    }
                 }
 
                 VStack(spacing: 0) {
-                    if let tab = session.selectedTab, let err = tab.errorText {
+                    if let tab = session.selectedTab, let err = tab.errorText,
+                       tab.webView.url != nil {
                         errorBanner(err, session: session, tab: tab)
                             .padding(.horizontal, 14)
                             .padding(.top, 6)
@@ -580,6 +592,46 @@ struct StartPageView: View {
 }
 
 // MARK: - 标签页切换器
+
+/// 导航失败整页（AdsPower BrowserNavigationFailureView 对应物）。
+struct NavigationFailureView: View {
+    var message: String
+    var target: String
+    var onRetry: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ZStack {
+            AdsTheme.ambientBackground(colorScheme)
+                .ignoresSafeArea()
+            VStack(spacing: 14) {
+                AdsPowerMark(size: 54)
+                    .opacity(0.4)
+                Image(systemName: "wifi.exclamationmark")
+                    .font(.system(size: 40))
+                    .foregroundStyle(.orange)
+                Text("页面加载失败")
+                    .font(.headline)
+                    .foregroundStyle(AdsTheme.navy)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                if !target.isEmpty {
+                    Text(target)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
+                Button("重新加载", action: onRetry)
+                    .buttonStyle(AdsPrimaryButtonStyle())
+                    .padding(.top, 6)
+            }
+            .padding(32)
+        }
+    }
+}
 
 struct TabSwitcherView: View {
     @ObservedObject var session: BrowserSession

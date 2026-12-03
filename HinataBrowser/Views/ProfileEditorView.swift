@@ -213,6 +213,19 @@ struct ProfileEditorView: View {
             }
 
             Section {
+                if !ProxyLibrary.load().isEmpty {
+                    Menu("从代理库选择") {
+                        ForEach(ProxyLibrary.load()) { sp in
+                            Button(sp.summary) {
+                                profile.proxyType = sp.type
+                                profile.proxyHost = sp.host
+                                profile.proxyPort = sp.port
+                                profile.proxyUser = sp.user
+                                profile.proxyPass = sp.pass
+                            }
+                        }
+                    }
+                }
                 Picker("类型", selection: $profile.proxyType) {
                     ForEach(ProxyType.allCases) { Text($0.rawValue).tag($0) }
                 }

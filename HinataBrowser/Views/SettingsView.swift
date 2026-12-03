@@ -7,6 +7,10 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var toast: String? = nil
+    @AppStorage("hinata.appearance") private var appearance = "system"
+    @State private var proxyLibrary: [SavedProxy] = ProxyLibrary.load()
+    @State private var newProxyName = ""
+    @State private var newProxyLine = ""
 
     /// 提示胶囊 2.2 秒后自动消失（此前赋值后从不清除，会一直挂在底部）。
     private func showToast(_ text: String) {
@@ -53,6 +57,16 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Picker("外观", selection: $appearance) {
+                        Text("跟随系统").tag("system")
+                        Text("浅色").tag("light")
+                        Text("深色").tag("dark")
+                    }
+                } header: {
+                    Text("外观")
+                }
+
+                Section {
                     LabeledContent("环境总数", value: "\(store.profiles.count)")
                     LabeledContent("已归档",
                                    value: "\(store.profiles.filter(\.archived).count)")
@@ -62,6 +76,49 @@ struct SettingsView: View {
                                    value: "\(store.profiles.filter { !$0.lastExitIP.isEmpty }.count)")
                 } header: {
                     Text("统计")
+                }
+
+                Section {
+                    ForEach(proxyLibrary) { sp in
+                        HStack {
+                            Text(sp.summary)
+                            Spacer()
+                            Text("\(sp.type.rawValue) · \(sp.host):\(sp.port)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .onDelete { idx in
+                        proxyLibrary.remove(atOffsets: idx)
+                        ProxyLibrary.save(proxyLibrary)
+                    }
+                    TextField("名称（可空）", text: $newProxyName)
+                        .autocapitalization(.none)
+                    HStack {
+                        TextField("粘贴一行代理，如 socks5://账号:密码@主机:端口", text: $newProxyLine)
+                            .autocapitalization(.none)
+                        Button("添加") {
+                            var scratch = BrowserProfile()
+                            if scratch.parseProxyLine(newProxyLine),
+                               scratch.proxyType != .none {
+                                proxyLibrary.append(SavedProxy(
+                                    name: newProxyName, type: scratch.proxyType,
+                                    host: scratch.proxyHost, port: scratch.proxyPort,
+                                    user: scratch.proxyUser, pass: scratch.proxyPass))
+                                ProxyLibrary.save(proxyLibrary)
+                                newProxyName = ""
+                                newProxyLine = ""
+                                showToast("已加入代理库")
+                            } else {
+                                showToast("代理格式没认出来")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("代理库")
+                } footer: {
+                    Text("收藏常用代理，编辑环境时在代理区「从代理库选择」一键填入（AdsPower 的代理列表对应物）。")
+                        .font(.caption2)
                 }
 
                 Section {

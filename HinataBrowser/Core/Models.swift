@@ -578,3 +578,39 @@ struct AdsPowerProfileDTO: Decodable {
         return p
     }
 }
+
+// MARK: - 代理库（AdsPower 的 ProxyListView / AddedProxyPicker 对应物）
+
+/// 一条收藏的代理：存在代理库里，编辑任何环境时一键填入，
+/// 不必每个环境重复粘贴。
+struct SavedProxy: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var name: String = ""
+    var type: ProxyType = .http
+    var host: String = ""
+    var port: Int = 0
+    var user: String = ""
+    var pass: String = ""
+
+    var summary: String {
+        name.isEmpty ? "\(host):\(port)" : name
+    }
+}
+
+/// 代理库的本地存储（UserDefaults JSON，量级很小）。
+enum ProxyLibrary {
+    private static let key = "hinata.proxyLibrary"
+
+    static func load() -> [SavedProxy] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let list = try? JSONDecoder().decode([SavedProxy].self, from: data)
+        else { return [] }
+        return list
+    }
+
+    static func save(_ list: [SavedProxy]) {
+        if let data = try? JSONEncoder().encode(list) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+}
