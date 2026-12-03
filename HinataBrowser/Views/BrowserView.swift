@@ -13,15 +13,12 @@ struct BrowserView: View {
     @State private var resolving = true
     @State private var geoFailed = false
     @State private var newTabObserver: NSObjectProtocol? = nil
-    @State private var showEnvActions = false
-    @FocusState private var addressFocused: Bool
-    /// 边缘球的垂直位置（占可用高度的比例，AdsPower BrowserEdgeBall 的锚点）
-    @State private var ballFraction: CGFloat = 0.62
 
     var body: some View {
         Group {
             if let session {
-                content(session)
+                BrowserContentView(session: session, profile: profile,
+                                   geoLine: geoLine, onClose: onClose)
             } else {
                 loadingView
             }
@@ -214,7 +211,25 @@ struct BrowserView: View {
 
     // MARK: - 主界面
 
-    private func content(_ session: BrowserSession) -> some View {
+    // （content 已拆出为下方 BrowserContentView / TabAreaView：
+    // BrowserView 本体只用 @State 持有会话、不订阅其变化，界面更新
+    // 全靠偶然的其他状态变化捎带刷新——标签切换、总览开关、新建标签
+    // 全都慢半拍甚至不动。拆出的两层用 @ObservedObject 正经订阅。）
+}
+
+// MARK: - 浏览器主界面（订阅会话状态）
+
+struct BrowserContentView: View {
+    @ObservedObject var session: BrowserSession
+    let profile: BrowserProfile
+    let geoLine: String
+    var onClose: () -> Void
+
+    @State private var showEnvActions = false
+    /// 边缘球的垂直位置（占可用高度的比例，AdsPower BrowserEdgeBall 的锚点）
+    @State private var ballFraction: CGFloat = 0.62
+
+    var body: some View {
         GeometryReader { geo in
             ZStack {
                 // 环境操作表（AdsPower BrowserEnvironmentActionsSheet 对应物）：
@@ -228,60 +243,12 @@ struct BrowserView: View {
                             onCloseEnv: onClose)
                     }
 
-                // 网页铺满整屏，工具栏贴底（AdsPower 式实面底栏，不再悬浮玻璃）
                 if let tab = session.selectedTab {
-                    WebViewContainer(webView: tab.webView)
+                    TabAreaView(session: session, tab: tab, profile: profile,
+                                ballFraction: $ballFraction,
+                                showEnvActions: $showEnvActions,
+                                containerSize: geo.size)
                         .id(tab.id)
-                        .ignoresSafeArea()
-
-                    // 起始页：标签还没有任何网址时显示（AdsPower BrowserStartPage
-                    // 对应物：快捷入口宫格 + BrowserScan 检测卡）
-                    if tab.webView.url == nil {
-                        StartPageView(profile: profile) { url in
-                            session.load(url, in: tab)
-                        }
-                        .ignoresSafeArea(edges: .top)
-                    }
-
-                    // 首屏就失败（还没有任何已提交页面）：整页失败视图
-                    // （AdsPower BrowserNavigationFailureView 对应物），
-                    // 盖住起始页；已有内容后的失败仍走顶部横幅。
-                    if tab.webView.url == nil, let err = tab.errorText {
-                        NavigationFailureView(message: err, target: tab.urlText) {
-                            tab.errorText = nil
-                            session.load(tab.urlText, in: tab)
-                        }
-                        .ignoresSafeArea(edges: .top)
-                    }
-                }
-
-                VStack(spacing: 0) {
-                    if let tab = session.selectedTab, let err = tab.errorText,
-                       tab.webView.url != nil {
-                        errorBanner(err, session: session, tab: tab)
-                            .padding(.horizontal, 14)
-                            .padding(.top, 6)
-                    }
-                    Spacer()
-                    if let tab = session.selectedTab {
-                        if tab.chromeCollapsed {
-                            // 收起态由边缘球接管（见下方 overlay），这里不占位
-                            EmptyView()
-                        } else {
-                            if tab.isLoading && tab.estimatedProgress < 1 {
-                                ProgressView(value: tab.estimatedProgress)
-                                    .progressViewStyle(.linear)
-                                    .tint(AdsTheme.brand)
-                            }
-                            adsToolbar(session, tab)
-                        }
-                    }
-                }
-
-                // AdsPower 边缘球：工具栏收起后贴在右边缘的小圆球，
-                // 可上下拖动，点它展开工具栏。
-                if let tab = session.selectedTab, tab.chromeCollapsed {
-                    edgeBall(tab, height: geo.size.height, width: geo.size.width)
                 }
             }
         }
@@ -291,10 +258,76 @@ struct BrowserView: View {
             TabSwitcherView(session: session)
         }
     }
+}
+
+// MARK: - 当前标签显示层（订阅标签自身状态）
+
+struct TabAreaView: View {
+    @ObservedObject var session: BrowserSession
+    @ObservedObject var tab: TabSession
+    let profile: BrowserProfile
+    @Binding var ballFraction: CGFloat
+    @Binding var showEnvActions: Bool
+    let containerSize: CGSize
+    @FocusState private var addressFocused: Bool
+
+    var body: some View {
+        ZStack {
+            // 网页铺满整屏，工具栏贴底（AdsPower 式实面底栏，不再悬浮玻璃）
+            WebViewContainer(webView: tab.webView)
+                .ignoresSafeArea()
+
+            // 起始页：标签还没有任何网址时显示（AdsPower BrowserStartPage
+            // 对应物：快捷入口宫格 + BrowserScan 检测卡）
+            if tab.webView.url == nil {
+                StartPageView(profile: profile) { url in
+                    session.load(url, in: tab)
+                }
+                .ignoresSafeArea(edges: .top)
+            }
+
+            // 首屏就失败（还没有任何已提交页面）：整页失败视图
+            // （AdsPower BrowserNavigationFailureView 对应物），
+            // 盖住起始页；已有内容后的失败仍走顶部横幅。
+            if tab.webView.url == nil, let err = tab.errorText {
+                NavigationFailureView(message: err, target: tab.urlText) {
+                    tab.errorText = nil
+                    session.load(tab.urlText, in: tab)
+                }
+                .ignoresSafeArea(edges: .top)
+            }
+
+            VStack(spacing: 0) {
+                if let err = tab.errorText, tab.webView.url != nil {
+                    errorBanner(err)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 6)
+                }
+                Spacer()
+                if tab.chromeCollapsed {
+                    // 收起态由边缘球接管（见下方 overlay），这里不占位
+                    EmptyView()
+                } else {
+                    if tab.isLoading && tab.estimatedProgress < 1 {
+                        ProgressView(value: tab.estimatedProgress)
+                            .progressViewStyle(.linear)
+                            .tint(AdsTheme.brand)
+                    }
+                    adsToolbar()
+                }
+            }
+
+            // AdsPower 边缘球：工具栏收起后贴在右边缘的小圆球，
+            // 可上下拖动，点它展开工具栏。
+            if tab.chromeCollapsed {
+                edgeBall(height: containerSize.height, width: containerSize.width)
+            }
+        }
+    }
 
     // MARK: - 边缘球
 
-    private func edgeBall(_ tab: TabSession, height: CGFloat, width: CGFloat) -> some View {
+    private func edgeBall(height: CGFloat, width: CGFloat) -> some View {
         let diameter: CGFloat = 46
         let y = min(max(ballFraction * height, 90), max(height - 120, 90))
         return ZStack {
@@ -318,7 +351,7 @@ struct BrowserView: View {
 
     /// 贴底实面工具栏：‹ › 地址栏 刷新 标签 详情，全在同一条里；
     /// 地址编辑中切换成「地址栏 + 取消」（AdsPower 的 onEdit/onCancel 形态）。
-    private func adsToolbar(_ session: BrowserSession, _ tab: TabSession) -> some View {
+    private func adsToolbar() -> some View {
         HStack(spacing: 2) {
             if !addressFocused {
                 Button { tab.webView.goBack() } label: {
@@ -418,7 +451,7 @@ struct BrowserView: View {
         )
     }
 
-    private func errorBanner(_ text: String, session: BrowserSession, tab: TabSession) -> some View {
+    private func errorBanner(_ text: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
