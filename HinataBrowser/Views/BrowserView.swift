@@ -517,6 +517,17 @@ struct EnvironmentActionsSheet: View {
                     } label: {
                         Label("新建标签页", systemImage: "plus.square")
                     }
+                    // 手动隐藏/显示导航栏：此前只能靠滑动自动收起 +
+                    // 点边缘球展开，没有显式开关（Mitchell 2026-12-03 要求加）。
+                    Button {
+                        dismiss()
+                        session.selectedTab?.chromeCollapsed.toggle()
+                    } label: {
+                        Label(session.selectedTab?.chromeCollapsed == true
+                                ? "显示导航栏" : "隐藏导航栏",
+                              systemImage: session.selectedTab?.chromeCollapsed == true
+                                ? "eye" : "eye.slash")
+                    }
                 }
                 Section {
                     Button(role: .destructive) {
