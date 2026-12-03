@@ -160,6 +160,20 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     /// 摄像头视频源（AdsPower 的 cameraVideoSource）：填视频 URL 后
     /// getUserMedia 的视频轨用该视频的 captureStream 代替真实摄像头。
     var cameraVideoURL: String? = nil
+    /// 环境 Cookies（AdsPower ProfileDTO/ProfileOpenDetail 的 cookies）：
+    /// JSON 数组格式 [{name, value, domain, path, expires, secure,
+    /// httpOnly}]，打开环境时注入该环境的数据存储；空 = 不注入。
+    var cookiesText: String = ""
+    /// 媒体设备伪装开关（AdsPower fingerprintSettings.mediaDevices）：
+    /// 关 = enumerateDevices 返回真机设备 ID，不做种子别名替换。
+    var mediaDevicesSpoof: Bool = true
+    /// 地理定位模式（AdsPower ProfileDTO 的 geolocationMode）：
+    /// "follow" 跟随出口 IP 定位（手动坐标优先）/ "manual" 只用手动
+    /// 坐标 / "off" 关闭（网站请求定位一律拒绝）。
+    var geoMode: String = "follow"
+    /// 首次打开时额外打开的标签页网址（AdsPower ProfileOpenDetail
+    /// 的 openfbTabs）：已有保存标签时不生效（那边走标签恢复）。
+    var extraStartURLs: [String] = []
     /// 手动地理坐标（AdsPower ProfileDTO 的 manualLatitude/manualLongitude）：
     /// 两项都填才生效，优先于出口 IP 定位；都空 = 用定位结果。
     var geoLatitude: Double? = nil
@@ -193,6 +207,11 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     var lastDetectedCountry: String? = nil
     var lastDetectedRegion: String? = nil
     var lastDetectedCity: String? = nil
+    /// 出口检测坐标（AdsPower 的 detectedLatitude/detectedLongitude）：
+    /// 仅展示，与 lastDetected* 一样永不直接作为生效值（生效坐标走
+    /// 会话的 geo 解析，手动坐标优先）。
+    var lastDetectedLatitude: Double? = nil
+    var lastDetectedLongitude: Double? = nil
     /// WebRTC 行为："altered" 按 IP 替换 / "disabled" 彻底禁用 / "real" 不处理
     var webrtcMode: String = "altered"
     /// 是否硬化属性描述符（去掉可被探测的覆写痕迹）
@@ -363,8 +382,10 @@ extension BrowserProfile {
     enum CodingKeys: String, CodingKey {
         case id, name, group, notes, tags, startURL, presetID, userAgent, platform, language,
              languagesManual, locale, geoLatitude, geoLongitude, langAuto, tzAuto, doNotTrack, cameraVideoURL,
+             cookiesText, mediaDevicesSpoof, geoMode, extraStartURLs,
              canvasNoiseID, audioNoiseID, rectsNoiseID, webglNoiseID, speechEnabled, screenAuto, webGLSpoof,
              lastDetectedLanguage, lastDetectedTimezone, lastDetectedCountry, lastDetectedRegion, lastDetectedCity,
+             lastDetectedLatitude, lastDetectedLongitude,
              timezoneID, screenWidth, screenHeight, devicePixelRatio,
              hardwareConcurrency, deviceMemory, webGLVendor, webGLRenderer,
              canvasNoise, audioNoise, webrtcMode, hardenDescriptors, autoRotateFingerprint, blockWebRTC,
@@ -395,6 +416,10 @@ extension BrowserProfile {
         tzAuto = try c.decodeIfPresent(Bool.self, forKey: .tzAuto) ?? d.tzAuto
         doNotTrack = try c.decodeIfPresent(Bool.self, forKey: .doNotTrack) ?? d.doNotTrack
         cameraVideoURL = try c.decodeIfPresent(String.self, forKey: .cameraVideoURL) ?? nil
+        cookiesText = try c.decodeIfPresent(String.self, forKey: .cookiesText) ?? d.cookiesText
+        mediaDevicesSpoof = try c.decodeIfPresent(Bool.self, forKey: .mediaDevicesSpoof) ?? d.mediaDevicesSpoof
+        geoMode = try c.decodeIfPresent(String.self, forKey: .geoMode) ?? d.geoMode
+        extraStartURLs = try c.decodeIfPresent([String].self, forKey: .extraStartURLs) ?? d.extraStartURLs
         canvasNoiseID = try c.decodeIfPresent(Int.self, forKey: .canvasNoiseID) ?? d.canvasNoiseID
         audioNoiseID = try c.decodeIfPresent(Int.self, forKey: .audioNoiseID) ?? d.audioNoiseID
         rectsNoiseID = try c.decodeIfPresent(Int.self, forKey: .rectsNoiseID) ?? d.rectsNoiseID
@@ -407,6 +432,8 @@ extension BrowserProfile {
         lastDetectedCountry = try c.decodeIfPresent(String.self, forKey: .lastDetectedCountry) ?? nil
         lastDetectedRegion = try c.decodeIfPresent(String.self, forKey: .lastDetectedRegion) ?? nil
         lastDetectedCity = try c.decodeIfPresent(String.self, forKey: .lastDetectedCity) ?? nil
+        lastDetectedLatitude = try c.decodeIfPresent(Double.self, forKey: .lastDetectedLatitude) ?? nil
+        lastDetectedLongitude = try c.decodeIfPresent(Double.self, forKey: .lastDetectedLongitude) ?? nil
         screenWidth = try c.decodeIfPresent(Int.self, forKey: .screenWidth) ?? d.screenWidth
         screenHeight = try c.decodeIfPresent(Int.self, forKey: .screenHeight) ?? d.screenHeight
         devicePixelRatio = try c.decodeIfPresent(Double.self, forKey: .devicePixelRatio) ?? d.devicePixelRatio
@@ -464,6 +491,15 @@ struct AdsPowerProfileDTO: Decodable {
     var manualLatitude: Double?
     var manualLongitude: Double?
     var proxy: AdsPowerProxyDTO?
+    // 以下按 swiftdc 反编译出的 ProfileDTO 全字段补齐（2026-12-03）
+    var description: String?
+    var tags: [String]?
+    var cookies: String?
+    var webRTCMode: String?
+    var doNotTrack: String?
+    var geolocationMode: String?
+    var localeMode: String?
+    var timezoneMode: String?
 
     struct AdsPowerProxyDTO: Decodable {
         var type: String?
@@ -477,6 +513,8 @@ struct AdsPowerProfileDTO: Decodable {
         case name, title, userAgent, user_agent
         case manualLocale, locale, manualTimezone, timezone
         case manualLatitude, manualLongitude, proxy
+        case description, remark, tags, cookies, webRTCMode, doNotTrack
+        case geolocationMode, localeMode, timezoneMode
     }
 
     init(from decoder: Decoder) throws {
@@ -492,6 +530,15 @@ struct AdsPowerProfileDTO: Decodable {
         manualLatitude = try c.decodeIfPresent(Double.self, forKey: .manualLatitude)
         manualLongitude = try c.decodeIfPresent(Double.self, forKey: .manualLongitude)
         proxy = try c.decodeIfPresent(AdsPowerProxyDTO.self, forKey: .proxy)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+            ?? c.decodeIfPresent(String.self, forKey: .remark)
+        tags = try c.decodeIfPresent([String].self, forKey: .tags)
+        cookies = try c.decodeIfPresent(String.self, forKey: .cookies)
+        webRTCMode = try c.decodeIfPresent(String.self, forKey: .webRTCMode)
+        doNotTrack = try c.decodeIfPresent(String.self, forKey: .doNotTrack)
+        geolocationMode = try c.decodeIfPresent(String.self, forKey: .geolocationMode)
+        localeMode = try c.decodeIfPresent(String.self, forKey: .localeMode)
+        timezoneMode = try c.decodeIfPresent(String.self, forKey: .timezoneMode)
     }
 
     func toProfile() -> BrowserProfile {
@@ -503,6 +550,20 @@ struct AdsPowerProfileDTO: Decodable {
         if let la = manualLatitude, let lo = manualLongitude {
             p.geoLatitude = la; p.geoLongitude = lo
         }
+        if let d = description, !d.isEmpty { p.notes = d }
+        if let t = tags, !t.isEmpty { p.tags = t }
+        if let ck = cookies, !ck.isEmpty { p.cookiesText = ck }
+        if let wm = webRTCMode, ["altered", "disabled", "real"].contains(wm) {
+            p.webrtcMode = wm
+        }
+        if let dnt = doNotTrack {
+            p.doNotTrack = (dnt == "1" || dnt.lowercased() == "true")
+        }
+        if let gm = geolocationMode, ["follow", "manual", "off"].contains(gm) {
+            p.geoMode = gm
+        }
+        if localeMode == "manual" { p.langAuto = false }
+        if timezoneMode == "manual" { p.tzAuto = false }
         if let px = proxy {
             switch (px.type ?? "").lowercased() {
             case "socks5", "socks": p.proxyType = .socks5

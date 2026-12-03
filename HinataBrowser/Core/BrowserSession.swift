@@ -255,11 +255,17 @@ final class BrowserSession: ObservableObject {
 
         // 指纹栈（AdsPower 式模块组合，2026-12-03 起取代 AdsPower 引擎）：
         // 一次注入、文档开始、所有 frame；每条标签页共用同一份配置。
-        // 定位坐标：环境里手动填的优先，其次出口 IP 定位结果。
+        // 定位坐标（AdsPower 的 geolocationMode）：off = 不给坐标且
+        // 脚本层一律拒绝定位请求；manual = 只用环境里手动填的坐标
+        // （没填则无坐标）；follow = 手动填的优先，其次出口 IP 定位。
         let geoLat: Double?
         let geoLon: Double?
-        if let la = profile.geoLatitude, let lo = profile.geoLongitude {
+        if profile.geoMode == "off" {
+            geoLat = nil; geoLon = nil
+        } else if let la = profile.geoLatitude, let lo = profile.geoLongitude {
             geoLat = la; geoLon = lo
+        } else if profile.geoMode == "manual" {
+            geoLat = nil; geoLon = nil
         } else {
             geoLat = geo?.latitude; geoLon = geo?.longitude
         }
@@ -278,7 +284,9 @@ final class BrowserSession: ObservableObject {
                 rectsID: profile.rectsNoiseID, webglID: profile.webglNoiseID,
                 speechEnabled: profile.speechEnabled, screenAuto: profile.screenAuto,
                 webGLSpoof: profile.webGLSpoof, canvasNoise: profile.canvasNoise,
-                audioNoise: profile.audioNoise),
+                audioNoise: profile.audioNoise,
+                mediaSpoof: profile.mediaDevicesSpoof,
+                geoOff: profile.geoMode == "off"),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(langScript)
@@ -295,6 +303,13 @@ final class BrowserSession: ObservableObject {
         config.applicationNameForUserAgent = ""
         self.configuration = config
 
+        // 环境 Cookies（AdsPower 的 cookies 字段）：编辑器里粘贴的
+        // JSON 数组在开环境时注入本环境的数据存储，赶在首个标签
+        // 加载前发出设置（存储队列顺序处理，尽力而为）。
+        if !profile.cookiesText.isEmpty {
+            Self.applyCookies(profile.cookiesText, to: store)
+        }
+
         // 恢复上次退出时打开着的标签页；没有记录才开起始页。
         // 恢复的标签只记网址不加载，只加载选中的那个——全加载会卡半天（Safari 也是懒恢复）。
         if let saved = TabStateStore.load(profileID: profile.id), !saved.urls.isEmpty {
@@ -308,6 +323,42 @@ final class BrowserSession: ObservableObject {
             }
         } else {
             newTab(url: profile.startURL)
+            // 首次打开时额外打开的标签页（AdsPower openfbTabs 的等价物）：
+            // 只建标签不加载，点开才加载（与恢复标签的懒加载一致）。
+            for extra in profile.extraStartURLs where !extra.isEmpty {
+                _ = newTabDeferred(url: extra)
+            }
+        }
+    }
+
+    /// 解析并注入环境 Cookies：JSON 数组，每项
+    /// {name, value, domain, path?, expires?/expirationDate?, secure?,
+    /// httpOnly?}（Cookie-Editor / AdsPower 导出格式）。缺 name/value/
+    /// domain 的项跳过；解析整体失败就什么都不做。
+    static func applyCookies(_ text: String, to store: WKWebsiteDataStore) {
+        guard let data = text.data(using: .utf8),
+              let raw = try? JSONSerialization.jsonObject(with: data),
+              let items = raw as? [[String: Any]] else { return }
+        for item in items {
+            guard let name = item["name"] as? String, !name.isEmpty,
+                  let value = item["value"] as? String,
+                  let domain = item["domain"] as? String, !domain.isEmpty
+            else { continue }
+            var props: [HTTPCookiePropertyKey: Any] = [
+                .name: name,
+                .value: value,
+                .domain: domain,
+                .path: (item["path"] as? String) ?? "/",
+            ]
+            if let exp = (item["expires"] as? NSNumber) ?? (item["expirationDate"] as? NSNumber) {
+                props[.expires] = Date(timeIntervalSince1970: exp.doubleValue)
+            }
+            if let secure = item["secure"] as? Bool, secure {
+                props[.secure] = "TRUE"
+            }
+            if let cookie = HTTPCookie(properties: props) {
+                store.httpCookieStore.setCookie(cookie)
+            }
         }
     }
 

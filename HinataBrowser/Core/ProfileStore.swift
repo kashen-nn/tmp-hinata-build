@@ -217,6 +217,8 @@ final class ProfileStore: ObservableObject {
         profiles[idx].lastDetectedCountry = geo.countryCode.isEmpty ? nil : geo.countryCode
         profiles[idx].lastDetectedRegion = geo.region.isEmpty ? nil : geo.region
         profiles[idx].lastDetectedCity = geo.city.isEmpty ? nil : geo.city
+        profiles[idx].lastDetectedLatitude = geo.latitude
+        profiles[idx].lastDetectedLongitude = geo.longitude
         // 只写出口展示信息。语言/时区是用户在环境里手动设的主要值，
         // 定位结果永不写回覆盖（2026-12-02 定；早先的写回正是旧版
         // 语言被出口污染、串环境的来源之一）。

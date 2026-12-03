@@ -85,6 +85,17 @@ struct ProfileEditorView: View {
             set: { profile.cameraVideoURL = $0.isEmpty ? nil : $0 })
     }
 
+    /// 额外启动标签页的文本绑定：一行一个网址 <-> [String]
+    private var startURLsText: Binding<String> {
+        Binding(
+            get: { profile.extraStartURLs.joined(separator: "\n") },
+            set: { v in
+                profile.extraStartURLs = v.split(separator: "\n")
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
+            })
+    }
+
     var body: some View {
         // 必须自己包 NavigationStack：本视图是从 sheet 弹出的，
         // 外层没有导航栏时 .toolbar 的「取消/保存」根本不会渲染，
@@ -153,10 +164,20 @@ struct ProfileEditorView: View {
                 TextField("经度（留空=用出口定位）", text: geoLonText)
                     .autocorrectionDisabled()
                     .keyboardType(.numbersAndPunctuation)
+                Picker("定位模式", selection: $profile.geoMode) {
+                    Text("跟随出口").tag("follow")
+                    Text("手动坐标").tag("manual")
+                    Text("关闭定位").tag("off")
+                }
+                if let la = profile.lastDetectedLatitude, let lo = profile.lastDetectedLongitude {
+                    Text("检测坐标（出口）：\(String(format: "%.5f", la)), \(String(format: "%.5f", lo))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             } header: {
                 Text("语言 / 时区")
             } footer: {
-                Text("默认跟随出口 IP 自动对齐（AdsPower 的 detected 规则）；关掉「跟随出口 IP」开关后，以这里手动设的为准（manual）。定位只供地理坐标和出口信息显示。纬度/经度都填时，定位按填的坐标应答。")
+                Text("默认跟随出口 IP 自动对齐（AdsPower 的 detected 规则）；关掉「跟随出口 IP」开关后，以这里手动设的为准（manual）。定位模式：跟随出口 = 手动坐标优先、否则用出口定位；手动坐标 = 只用上面填的坐标；关闭定位 = 网站请求定位一律拒绝。")
                     .font(.caption2)
             }
 
@@ -165,6 +186,7 @@ struct ProfileEditorView: View {
                 Toggle("Canvas 噪声", isOn: $profile.canvasNoise)
                 Toggle("音频噪声", isOn: $profile.audioNoise)
                 Toggle("语音伪装", isOn: $profile.speechEnabled)
+                Toggle("媒体设备伪装", isOn: $profile.mediaDevicesSpoof)
                 Toggle("WebGL 伪装", isOn: $profile.webGLSpoof)
                 Toggle("自动分辨率（用真机屏幕）", isOn: $profile.screenAuto)
                 Toggle("硬化属性描述符", isOn: $profile.hardenDescriptors)
@@ -245,6 +267,22 @@ struct ProfileEditorView: View {
                 Text("代理")
             } footer: {
                 Text("支持 socks5://账号:密码@主机:端口、http://主机:端口、主机:端口、主机:端口:账号:密码。代理失效时页面直接打不开，不会偷偷直连。")
+                    .font(.caption2)
+            }
+
+            Section {
+                Text("Cookies（JSON 数组）")
+                TextEditor(text: $profile.cookiesText)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(minHeight: 90)
+                    .autocorrectionDisabled()
+                TextField("额外启动标签页（一行一个网址）", text: startURLsText, axis: .vertical)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+            } header: {
+                Text("环境数据")
+            } footer: {
+                Text("Cookies 粘贴 Cookie-Editor 导出的 JSON 数组，打开环境时注入该环境。额外启动标签页只在该环境没有保存的标签时生效。")
                     .font(.caption2)
             }
 

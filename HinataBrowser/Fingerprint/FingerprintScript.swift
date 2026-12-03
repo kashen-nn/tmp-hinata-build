@@ -831,7 +831,7 @@ enum FingerprintScript {
     /// 引擎脚本中途抛错也波及不到它。内容 = fingerprint-suite 的 Intl 代理
     /// + Date/Number/String 的 toLocale* 内建方法包裹（不经过 Intl 对象，
     /// 引擎锁住 Intl 时这层仍生效）+ defineProperty 版构造器回退。
-    static func languageLayer(language: String, seed: Int, acceptLanguage: String, timezone: String, webglVendor: String, webglRenderer: String, platform: String, hardwareConcurrency: Int, deviceMemory: Int, screenWidth: Int, screenHeight: Int, devicePixelRatio: Double, webrtcMode: String, webrtcIP: String, geoLatitude: Double?, geoLongitude: Double?, doNotTrack: Bool, cameraURL: String, canvasID: Int, audioID: Int, rectsID: Int, webglID: Int, speechEnabled: Bool, screenAuto: Bool, webGLSpoof: Bool, canvasNoise: Bool, audioNoise: Bool) -> String {
+    static func languageLayer(language: String, seed: Int, acceptLanguage: String, timezone: String, webglVendor: String, webglRenderer: String, platform: String, hardwareConcurrency: Int, deviceMemory: Int, screenWidth: Int, screenHeight: Int, devicePixelRatio: Double, webrtcMode: String, webrtcIP: String, geoLatitude: Double?, geoLongitude: Double?, doNotTrack: Bool, cameraURL: String, canvasID: Int, audioID: Int, rectsID: Int, webglID: Int, speechEnabled: Bool, screenAuto: Bool, webGLSpoof: Bool, canvasNoise: Bool, audioNoise: Bool, mediaSpoof: Bool, geoOff: Bool) -> String {
         let safe = language
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -865,6 +865,8 @@ enum FingerprintScript {
             + "const __HB_WEBGL_SPOOF = \(webGLSpoof ? 1 : 0);\n"
             + "const __HB_CANVAS_NOISE = \(canvasNoise ? 1 : 0);\n"
             + "const __HB_AUDIO_NOISE = \(audioNoise ? 1 : 0);\n"
+            + "const __HB_MEDIA_SPOOF = \(mediaSpoof ? 1 : 0);\n"
+            + "const __HB_GEO_OFF = \(geoOff ? 1 : 0);\n"
             + "const __HB_CAMERA_URL = \"" + esc(cameraURL) + "\";\n"
             + (geoLatitude != nil && geoLongitude != nil
                 ? "const __HB_GEO_LAT = \(geoLatitude!);\nconst __HB_GEO_LON = \(geoLongitude!);\n"
@@ -1418,6 +1420,7 @@ enum FingerprintScript {
         // are mapped on the way out/in. __HB_SEED is in scope.
         (() => {
           try {
+            if (typeof __HB_MEDIA_SPOOF !== "undefined" && !__HB_MEDIA_SPOOF) return;
             const SEED = (typeof __HB_SEED === "number" ? __HB_SEED : 0) >>> 0;
             if (!SEED) return;
             if (typeof navigator === "undefined" || !navigator.mediaDevices
@@ -1571,7 +1574,8 @@ enum FingerprintScript {
           try {
             const LAT = (typeof __HB_GEO_LAT === "number") ? __HB_GEO_LAT : NaN;
             const LON = (typeof __HB_GEO_LON === "number") ? __HB_GEO_LON : NaN;
-            if (!Number.isFinite(LAT) || !Number.isFinite(LON)) return;
+            const GEO_OFF = (typeof __HB_GEO_OFF !== "undefined" && !!__HB_GEO_OFF);
+            if (!GEO_OFF && (!Number.isFinite(LAT) || !Number.isFinite(LON))) return;
             if (typeof Geolocation === "undefined" || !Geolocation.prototype) return;
             let reg = null;
             try { reg = Function.prototype.toString.__hbReg || null; } catch (e) {}
@@ -1604,6 +1608,7 @@ enum FingerprintScript {
               return null;
             };
             const serve = (success, error, options) => {
+              if (GEO_OFF) { if (typeof error === "function") setTimeout(() => error(failure(1, "User denied Geolocation")), 0); return; }
               const denied = blocked();
               if (denied) { if (typeof error === "function") setTimeout(() => error(denied), 0); return; }
               const timeout = options && typeof options.timeout === "number" ? options.timeout : Infinity;
@@ -1620,6 +1625,7 @@ enum FingerprintScript {
             const wWatch = function (success, error, options) {
               const id = nextWatch++;
               serve(success, error, options);
+              if (GEO_OFF) return id;
               const timer = setInterval(() => serve(success, error, options), 10000);
               watches.set(id, timer);
               return id;
