@@ -222,6 +222,13 @@ final class BrowserSession: ObservableObject {
         self.geo = geo
 
         let config = WKWebViewConfiguration()
+        // 页面视频不许自己动（Mitchell 2026-12-03 报：打开页面视频
+        // 自己就打开了）：此前配置里没写媒体策略，走 WebKit 默认——
+        // 允许自动播放，且 iPhone 上默认不许内联播放，视频一播就被
+        // 系统播放器全屏接管，看着就是「视频自动打开」。改为：音视频
+        // 都必须用户点一下才播；点开后在页面里内联播，不全屏接管。
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        config.allowsInlineMediaPlayback = true
         // 每环境独立进程池：WebKit 的网页进程在启动时定下请求头语言
         // （Accept-Language 取进程启动时的 AppleLanguages），默认共享
         // 进程池会跨环境复用旧进程——真机实证：东京环境开过之后，
