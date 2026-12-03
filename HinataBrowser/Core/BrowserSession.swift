@@ -137,10 +137,13 @@ final class TabSession: ObservableObject, Identifiable {
     }
 
     /// 截取当前页面快照，供标签页总览网格显示（Safari 式）。
+    /// 宽度压到 220pt：总览卡片就这么宽，全分辨率截图纯属浪费，
+    /// 还拖慢截图本身（强制整页渲染）。
     func captureSnapshot() {
-        guard webView.bounds.width > 0, webView.url != nil else { return }
+        guard webView.bounds.width > 0, webView.url != nil, !isLoading else { return }
         let cfg = WKSnapshotConfiguration()
         cfg.rect = webView.bounds
+        cfg.snapshotWidth = 220
         webView.takeSnapshot(with: cfg) { [weak self] image, _ in
             guard let image else { return }
             self?.snapshot = image
@@ -385,9 +388,13 @@ final class BrowserSession: ObservableObject {
         tabs.first { $0.id == selectedTabID } ?? tabs.first
     }
 
-    /// 给所有标签页截快照（打开标签页总览时调用）。
+    /// 打开标签页总览前补一次快照：只截当前标签且仅当它还没有。
+    /// 其余标签的快照在切换离开时就截好了（见 select）。旧实现打开
+    /// 总览时逐个截全部标签——每个都要强制整页渲染一遍，标签一多
+    /// 打开就卡，快照逐个回填还连环触发网格重绘（Mitchell 2026-12-03
+    /// 报：管理页启动太慢、还关不掉）。
     func captureAllSnapshots() {
-        for t in tabs { t.captureSnapshot() }
+        if let t = selectedTab, t.snapshot == nil { t.captureSnapshot() }
     }
 
     var acceptLanguage: String { profile.acceptLanguageHeader }
@@ -422,8 +429,10 @@ final class BrowserSession: ObservableObject {
         return tab
     }
 
-    /// 选中标签；没加载过的这时才加载。
+    /// 选中标签；没加载过的这时才加载。离开一个标签时顺手给它截
+    /// 快照（它还显示在屏幕上，截图最便宜），总览就不用现截了。
     func select(_ tab: TabSession) {
+        if let cur = selectedTab, cur.id != tab.id { cur.captureSnapshot() }
         selectedTabID = tab.id
         if let pending = tab.pendingURL {
             tab.pendingURL = nil

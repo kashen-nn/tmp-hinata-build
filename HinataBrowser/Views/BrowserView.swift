@@ -480,7 +480,7 @@ struct EnvironmentActionsSheet: View {
                     }
                     Button {
                         dismiss()
-                        session.newTab(url: session.profile.startURL)
+                        session.newTab()
                     } label: {
                         Label("新建标签页", systemImage: "plus.square")
                     }
@@ -686,7 +686,9 @@ struct TabSwitcherView: View {
                 // Safari 式底部浮条：左 + 新建，右 完成
                 HStack {
                     Button {
-                        session.newTab(url: session.profile.startURL)
+                        // 新标签先落在原生起始页（秒开），不立刻去加载
+                        // 起始网址——每次新建都走一遍网络，慢的就是这儿。
+                        session.newTab()
                         session.showTabSwitcher = false
                         dismiss()
                     } label: {
@@ -698,7 +700,13 @@ struct TabSwitcherView: View {
                     .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
                     .shadow(color: Color.black.opacity(0.10), radius: 8, y: 2)
                     Spacer()
-                    Button("完成") { dismiss() }
+                    Button("完成") {
+                        // 关不掉的修法：不单靠 dismiss()——呈现状态的
+                        // 真源是 session.showTabSwitcher，必须显式置假，
+                        // 与 + 按钮一直以来的写法对齐。
+                        session.showTabSwitcher = false
+                        dismiss()
+                    }
                         .font(.body.weight(.semibold))
                         .foregroundStyle(AdsTheme.brand)
                         .padding(.horizontal, 18)
@@ -770,6 +778,7 @@ struct TabSwitcherView: View {
         .onTapGesture {
             session.select(tab)
             session.persistTabs()
+            session.showTabSwitcher = false
             dismiss()
         }
     }
