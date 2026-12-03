@@ -206,3 +206,5 @@ hinatabrowser://batch?profiles=环境A,环境B,环境C&url=https://ip.sb
 ## 鸣谢
 
 产品模型参考了 Octo Browser 与 AdsPower 的设计思路，但代码全部手写，未使用任何闭源 SDK。
+
+<!-- build trigger 2026-12-03: re-run after GitHub Dec 2 outage orphaned run #33 in queue -->
