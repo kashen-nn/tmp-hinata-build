@@ -303,7 +303,7 @@ struct ContentView: View {
                     }
                     Divider()
                     Button { showImporter = true } label: {
-                        Label("导入（含 Octo 格式）", systemImage: "square.and.arrow.down")
+                        Label("导入（含 AdsPower 格式）", systemImage: "square.and.arrow.down")
                     }
                     if let data = store.exportData() {
                         ShareLink(item: ExportFile(data: data),

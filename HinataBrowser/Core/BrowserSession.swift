@@ -272,7 +272,8 @@ final class BrowserSession: ObservableObject {
                 deviceMemory: profile.deviceMemory, screenWidth: profile.screenWidth,
                 screenHeight: profile.screenHeight, devicePixelRatio: profile.devicePixelRatio,
                 webrtcMode: profile.webrtcMode, webrtcIP: geo?.ip ?? "",
-                geoLatitude: geoLat, geoLongitude: geoLon),
+                geoLatitude: geoLat, geoLongitude: geoLon,
+                doNotTrack: profile.doNotTrack, cameraURL: profile.cameraVideoURL ?? ""),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(langScript)
@@ -343,7 +344,7 @@ final class BrowserSession: ObservableObject {
         tab.webView.customUserAgent = profile.userAgent
         tab.webView.navigationDelegate = TabNavigationProxy.shared
         tab.webView.uiDelegate = TabNavigationProxy.shared
-        TabNavigationProxy.shared.register(tab: tab, acceptLanguage: acceptLanguage, formStore: formStore)
+        TabNavigationProxy.shared.register(tab: tab, acceptLanguage: acceptLanguage, formStore: formStore, doNotTrack: profile.doNotTrack)
         tabs.append(tab)
         selectedTabID = tab.id
         if let url, !url.isEmpty { load(url, in: tab) }
@@ -358,7 +359,7 @@ final class BrowserSession: ObservableObject {
         tab.webView.customUserAgent = profile.userAgent
         tab.webView.navigationDelegate = TabNavigationProxy.shared
         tab.webView.uiDelegate = TabNavigationProxy.shared
-        TabNavigationProxy.shared.register(tab: tab, acceptLanguage: acceptLanguage, formStore: formStore)
+        TabNavigationProxy.shared.register(tab: tab, acceptLanguage: acceptLanguage, formStore: formStore, doNotTrack: profile.doNotTrack)
         tab.pendingURL = url
         tab.urlText = url
         tabs.append(tab)
@@ -413,6 +414,7 @@ final class BrowserSession: ObservableObject {
         guard let url = URL(string: text) else { return }
         var request = URLRequest(url: url)
         request.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")
+        if profile.doNotTrack { request.setValue("1", forHTTPHeaderField: "DNT") }
         target.webView.load(request)
         // 导航目标先记下来：页面还没加载完就退出，重进也能恢复到这个网址
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -456,10 +458,11 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
     static let shared = TabNavigationProxy()
 
     private var acceptLanguages: [UUID: String] = [:]
+    private var doNotTracks: [UUID: Bool] = [:]
     private var formStores: [UUID: FormSnapshotStore] = [:]
     private var tabIDs: [ObjectIdentifier: UUID] = [:]
 
-    func register(tab: TabSession, acceptLanguage: String, formStore: FormSnapshotStore) {
+    func register(tab: TabSession, acceptLanguage: String, formStore: FormSnapshotStore, doNotTrack: Bool = false) {
         // Keyed by the WEBVIEW: decidePolicy only ever sees the webView,
         // so the lookup key must be ObjectIdentifier(webView). (v2 keyed
         // by the TabSession object — the lookup never matched and the
@@ -468,6 +471,7 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
         tabIDs[key] = tab.id
         acceptLanguages[tab.id] = acceptLanguage
         formStores[tab.id] = formStore
+        doNotTracks[tab.id] = doNotTrack
     }
 
     func unregisterAll(_ tabs: [TabSession]) {
@@ -479,6 +483,7 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
         if let id = tabIDs[key] {
             acceptLanguages.removeValue(forKey: id)
             formStores.removeValue(forKey: id)
+            doNotTracks.removeValue(forKey: id)
         }
         tabIDs.removeValue(forKey: key)
     }
@@ -486,6 +491,11 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
     private func formStore(for webView: WKWebView) -> FormSnapshotStore? {
         guard let id = tabIDs[ObjectIdentifier(webView)] else { return nil }
         return formStores[id]
+    }
+
+    private func dnt(for webView: WKWebView) -> Bool {
+        guard let id = tabIDs[ObjectIdentifier(webView)] else { return false }
+        return doNotTracks[id] ?? false
     }
 
     private func language(for webView: WKWebView) -> String? {
@@ -516,6 +526,7 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.cancel)
             var fixed = request
             fixed.setValue(expected, forHTTPHeaderField: "Accept-Language")
+            if dnt(for: webView) { fixed.setValue("1", forHTTPHeaderField: "DNT") }
             webView.load(fixed)
             return
         }
@@ -554,6 +565,7 @@ final class TabNavigationProxy: NSObject, WKNavigationDelegate, WKUIDelegate {
             var fixed = URLRequest(url: url)
             fixed.httpMethod = "POST"
             fixed.setValue(expected, forHTTPHeaderField: "Accept-Language")
+            if dnt(for: webView) { fixed.setValue("1", forHTTPHeaderField: "DNT") }
             let enctype = (form["enctype"] as? String) ?? "application/x-www-form-urlencoded"
             if enctype.contains("multipart") {
                 let boundary = "----HinataFormBoundary" + UUID().uuidString

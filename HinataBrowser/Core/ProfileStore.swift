@@ -8,7 +8,7 @@ import Combine
 ///  - 冲突处理：按 lastModified 时间戳合并，而不是简单覆盖
 ///  - 支持 iCloud Drive 同步（可选开关）
 ///  - 支持批量编辑 / 批量删除 / 批量移动分组
-///  - 支持 Octo / AdsPower 格式导入
+///  - 支持 AdsPower 格式导入
 @MainActor
 final class ProfileStore: ObservableObject {
 
@@ -201,10 +201,9 @@ final class ProfileStore: ObservableObject {
         profiles[idx].lastExitIP = geo.ip
         profiles[idx].lastExitCountry = geo.countryCode
         profiles[idx].lastExitCity = geo.city
-        // Octo 式：语言/时区是环境自带字段。出口对齐出的值直接写回环境，
-        // 之后每次打开都用环境自己的值，不再靠运行时缓存临时拼。
-        if !geo.language.isEmpty { profiles[idx].language = geo.language }
-        if !geo.timezoneID.isEmpty { profiles[idx].timezoneID = geo.timezoneID }
+        // 只写出口展示信息。语言/时区是用户在环境里手动设的主要值，
+        // 定位结果永不写回覆盖（2026-12-02 定；早先的写回正是旧版
+        // 语言被出口污染、串环境的来源之一）。
     }
 
     // MARK: - 批量操作
@@ -264,7 +263,7 @@ final class ProfileStore: ObservableObject {
         try? JSONEncoder().encode(profiles)
     }
 
-    /// 导入前先备份导出格式，自动识别自己的 JSON 或 Octo 的格式。
+    /// 导入：自动识别自己的 JSON 或 AdsPower 的格式。
     @discardableResult
     func importData(_ data: Data) -> (count: Int, source: String) {
         // 先试自家格式
@@ -278,16 +277,16 @@ final class ProfileStore: ObservableObject {
             }
             return (count, "HinataBrowser")
         }
-        // 再试 Octo 格式（可能是数组，也可能包一层 data）
-        if let octo = try? JSONDecoder().decode([OctoProfileDTO].self, from: data) {
-            for dto in octo { profiles.append(dto.toProfile()) }
-            return (octo.count, "Octo Browser")
+        // 再试 AdsPower 格式（可能是数组，也可能包一层 data）
+        if let ads = try? JSONDecoder().decode([AdsPowerProfileDTO].self, from: data) {
+            for dto in ads { profiles.append(dto.toProfile()) }
+            return (ads.count, "AdsPower")
         }
-        struct Wrapper: Decodable { var data: [OctoProfileDTO]? }
+        struct Wrapper: Decodable { var data: [AdsPowerProfileDTO]? }
         if let wrapper = try? JSONDecoder().decode(Wrapper.self, from: data),
            let list = wrapper.data {
             for dto in list { profiles.append(dto.toProfile()) }
-            return (list.count, "Octo Browser")
+            return (list.count, "AdsPower")
         }
         return (0, "")
     }

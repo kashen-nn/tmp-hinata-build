@@ -831,7 +831,7 @@ enum FingerprintScript {
     /// 引擎脚本中途抛错也波及不到它。内容 = fingerprint-suite 的 Intl 代理
     /// + Date/Number/String 的 toLocale* 内建方法包裹（不经过 Intl 对象，
     /// 引擎锁住 Intl 时这层仍生效）+ defineProperty 版构造器回退。
-    static func languageLayer(language: String, seed: Int, acceptLanguage: String, timezone: String, webglVendor: String, webglRenderer: String, platform: String, hardwareConcurrency: Int, deviceMemory: Int, screenWidth: Int, screenHeight: Int, devicePixelRatio: Double, webrtcMode: String, webrtcIP: String, geoLatitude: Double?, geoLongitude: Double?) -> String {
+    static func languageLayer(language: String, seed: Int, acceptLanguage: String, timezone: String, webglVendor: String, webglRenderer: String, platform: String, hardwareConcurrency: Int, deviceMemory: Int, screenWidth: Int, screenHeight: Int, devicePixelRatio: Double, webrtcMode: String, webrtcIP: String, geoLatitude: Double?, geoLongitude: Double?, doNotTrack: Bool, cameraURL: String) -> String {
         let safe = language
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -855,6 +855,8 @@ enum FingerprintScript {
             + "const __HB_WEBRTC_MODE = \"" + esc(webrtcMode) + "\";\n"
             + "const __HB_WEBRTC_IP = \"" + esc(webrtcIP) + "\";\n"
             + "const __HB_WEBRTC_LOCAL = \"192.168.1.\(2 + (abs(seed) % 250))\";\n"
+            + "const __HB_DNT = \(doNotTrack);\n"
+            + "const __HB_CAMERA_URL = \"" + esc(cameraURL) + "\";\n"
             + (geoLatitude != nil && geoLongitude != nil
                 ? "const __HB_GEO_LAT = \(geoLatitude!);\nconst __HB_GEO_LON = \(geoLongitude!);\n"
                 : "const __HB_GEO_LAT = null;\nconst __HB_GEO_LON = null;\n")
@@ -865,7 +867,7 @@ enum FingerprintScript {
            let encoded = String(data: data, encoding: .utf8) {
             workerLiteral = encoded
         }
-        return ";(() => {\nconst LOC = \"" + safe + "\";\n" + seedLine + alLine + tzLine + vgLine + vrLine + coreLines + "const __HB_WORKER_SRC = " + workerLiteral + ";\n" + suiteUtils + "\n" + languageDriver + "\n" + coreLayer + "\n" + fetchLangLayer + "\n" + noiseLayer + "\n" + dateLayer + "\n" + rectsLayer + "\n" + webglLayer + "\n" + voicesLayer + "\n" + webrtcLayer + "\n" + mediaLayer + "\n" + geoLayer + "\n" + workerHook + "\n})();"
+        return ";(() => {\nconst LOC = \"" + safe + "\";\n" + seedLine + alLine + tzLine + vgLine + vrLine + coreLines + "const __HB_WORKER_SRC = " + workerLiteral + ";\n" + suiteUtils + "\n" + languageDriver + "\n" + coreLayer + "\n" + fetchLangLayer + "\n" + noiseLayer + "\n" + dateLayer + "\n" + rectsLayer + "\n" + webglLayer + "\n" + voicesLayer + "\n" + webrtcLayer + "\n" + mediaLayer + "\n" + cameraLayer + "\n" + geoLayer + "\n" + workerHook + "\n})();"
     }
 
     /// 噪声层：种子驱动的 Canvas/音频确定性噪声（随语言层一起进页面
@@ -1673,6 +1675,16 @@ enum FingerprintScript {
                 defGet(WorkerNavigator.prototype, "languages", langs);
               }
             }
+            // Do Not Track (AdsPower carries doNotTrack in its launch
+            // config): "1" when the profile enables it, null otherwise —
+            // matching Safari's own representation.
+            try {
+              const dnt = (typeof __HB_DNT === "boolean" && __HB_DNT) ? "1" : null;
+              if (navProto) defGet(navProto, "doNotTrack", dnt);
+              if (typeof WorkerNavigator !== "undefined" && WorkerNavigator.prototype !== navProto) {
+                defGet(WorkerNavigator.prototype, "doNotTrack", dnt);
+              }
+            } catch (e) {}
             const TZ = (typeof __HB_TZ === "string" && __HB_TZ) ? __HB_TZ : "";
             if (TZ && typeof Intl !== "undefined" && typeof Intl.DateTimeFormat === "function") {
               try {
@@ -1857,6 +1869,59 @@ enum FingerprintScript {
                 try { window.webkitRTCPeerConnection = WrappedPC; } catch (e) {}
               }
             }
+          } catch (e) {}
+        })();
+        """#
+
+    /// 摄像头视频源（AdsPower 的 camera 模块）：环境里配了视频 URL 时，
+    /// getUserMedia 的视频轨用该视频的 captureStream 代替真实摄像头。
+    private static let cameraLayer = #"""
+        // Camera video source (AdsPower's camera module): when the profile
+        // configures a camera video URL, getUserMedia({video}) returns a
+        // stream captured from a hidden looping <video> playing that URL
+        // instead of the real camera. Audio still comes from the native
+        // call when requested. Any failure falls back to the native
+        // getUserMedia untouched. __HB_CAMERA_URL in scope ("" = off).
+        (() => {
+          try {
+            const URL_ = (typeof __HB_CAMERA_URL === "string") ? __HB_CAMERA_URL : "";
+            if (!URL_) return;
+            if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") return;
+            let reg = null;
+            try { reg = Function.prototype.toString.__hbReg || null; } catch (e) {}
+            const nativeGUM = navigator.mediaDevices.getUserMedia;
+            const makeFakeStream = async () => {
+              const v = document.createElement("video");
+              v.muted = true; v.loop = true; v.playsInline = true;
+              v.setAttribute("playsinline", "");
+              v.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0;pointer-events:none;";
+              v.src = URL_;
+              document.documentElement.appendChild(v);
+              await v.play();
+              if (typeof v.captureStream !== "function") throw new Error("no captureStream");
+              return v.captureStream();
+            };
+            const wrapped = async function (constraints) {
+              const c = constraints || {};
+              if (!c.video) return nativeGUM.call(navigator.mediaDevices, constraints);
+              try {
+                const fake = await makeFakeStream();
+                const tracks = fake.getVideoTracks().slice();
+                if (c.audio) {
+                  try {
+                    const nativeStream = await nativeGUM.call(navigator.mediaDevices, { audio: c.audio });
+                    for (const t of nativeStream.getAudioTracks()) tracks.push(t);
+                  } catch (e) { /* audio optional: continue video-only */ }
+                }
+                return new MediaStream(tracks);
+              } catch (e) {
+                return nativeGUM.call(navigator.mediaDevices, constraints);
+              }
+            };
+            try { Object.defineProperty(wrapped, "name", { value: "getUserMedia" }); } catch (e) {}
+            try { Object.defineProperty(wrapped, "length", { value: nativeGUM.length }); } catch (e) {}
+            if (reg) { try { reg(wrapped, "function getUserMedia() { [native code] }"); } catch (e) {} }
+            navigator.mediaDevices.getUserMedia = wrapped;
           } catch (e) {}
         })();
         """#

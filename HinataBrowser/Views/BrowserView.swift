@@ -105,6 +105,13 @@ struct BrowserView: View {
                 if let m = profile.languagesManual?.first, !m.isEmpty {
                     effective.language = m
                 }
+                if profile.tzAuto, !fresh.timezoneID.isEmpty {
+                    effective.timezoneID = fresh.timezoneID
+                }
+                if profile.langAuto, !fresh.language.isEmpty {
+                    effective.language = fresh.language
+                    effective.locale = fresh.language
+                }
                 onResolved(effective, fresh)
             }
             return
@@ -131,6 +138,14 @@ struct BrowserView: View {
             effective.language = m
         } else if effective.language.isEmpty, !geo.language.isEmpty {
             effective.language = geo.language
+        }
+        // 跟随出口模式（AdsPower 的 detected 来源）：开关打开时检测值优先
+        if profile.tzAuto, !geo.timezoneID.isEmpty {
+            effective.timezoneID = geo.timezoneID
+        }
+        if profile.langAuto, !geo.language.isEmpty {
+            effective.language = geo.language
+            effective.locale = geo.language
         }
         openSession(with: effective, geo: geo)
         onResolved(effective, geo)

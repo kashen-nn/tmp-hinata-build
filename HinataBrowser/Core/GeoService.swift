@@ -12,6 +12,8 @@ struct GeoResult: Equatable, Codable {
     var latitude: Double? = nil
     var longitude: Double? = nil
     var isp: String = ""
+    var region: String = ""
+    var postalCode: String = ""
 }
 
 /// 出口 IP 定位：让时区/语言/地理坐标与代理出口一致。
@@ -61,7 +63,42 @@ enum GeoService {
     static func resolve(for profile: BrowserProfile) async -> GeoResult? {
         let session = makeSession(for: profile)
         if let r = await queryIpApiCo(session: session) { return r }
-        return await queryIfconfig(session: session)
+        if let r = await queryIfconfig(session: session) { return r }
+        return await queryIpApiCom(session: session)
+    }
+
+    private struct IpApiCom: Decodable {
+        var query: String?
+        var countryCode: String?
+        var regionName: String?
+        var city: String?
+        var timezone: String?
+        var lat: Double?
+        var lon: Double?
+        var isp: String?
+        var zip: String?
+    }
+
+    /// ip-api.com（AdsPower 的 IP 检测候选之一）：字段齐（含时区/经纬度/
+    /// 邮编），但没有 languages——语言留空，调用方沿用已存值。
+    private static func queryIpApiCom(session: URLSession) async -> GeoResult? {
+        guard let url = URL(string: "http://ip-api.com/json/"),
+              let (data, resp) = try? await session.data(from: url),
+              (resp as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
+              let r = try? JSONDecoder().decode(IpApiCom.self, from: data),
+              !(r.query ?? "").isEmpty else { return nil }
+        var out = GeoResult()
+        out.ip = r.query ?? ""
+        out.countryCode = (r.countryCode ?? "").uppercased()
+        out.city = r.city ?? ""
+        out.timezoneID = r.timezone ?? ""
+        out.latitude = r.lat
+        out.longitude = r.lon
+        out.isp = r.isp ?? ""
+        out.region = r.regionName ?? ""
+        out.postalCode = r.zip ?? ""
+        guard !out.timezoneID.isEmpty else { return nil }
+        return out
     }
 
     private struct IpApiCo: Decodable {
@@ -73,6 +110,8 @@ enum GeoService {
         var latitude: Double?
         var longitude: Double?
         var org: String?
+        var region: String?
+        var postal: String?
     }
 
     private static func queryIpApiCo(session: URLSession) async -> GeoResult? {
@@ -94,6 +133,8 @@ enum GeoService {
         out.latitude = r.latitude
         out.longitude = r.longitude
         out.isp = r.org ?? ""
+        out.region = r.region ?? ""
+        out.postalCode = r.postal ?? ""
         guard !out.timezoneID.isEmpty || !out.language.isEmpty else { return nil }
         return out
     }

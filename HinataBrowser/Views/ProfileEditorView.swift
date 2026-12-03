@@ -47,19 +47,43 @@ struct ProfileEditorView: View {
             set: { profile.geoLongitude = Double($0.trimmingCharacters(in: .whitespaces)) })
     }
 
-    private let languages = [
-        "ja-JP", "en-US", "en-GB", "ko-KR", "zh-CN", "zh-TW",
-        "de-DE", "fr-FR", "es-ES", "es-MX", "pt-BR", "it-IT",
-        "nl-NL", "ru-RU", "th-TH", "vi-VN", "id-ID", "tr-TR"
-    ]
+    /// 完整语言列表：由系统 Locale 数据库生成全部「语言-地区」组合
+    /// （两百余条，含 es-MX 等小众地区），不再用手挑的子集——手挑列表
+    /// 曾漏掉 America/Mazatlan 对应的时区与多种语言（Mitchell 2026-12-03）。
+    private var languages: [String] {
+        var set = Set<String>()
+        for id in Locale.availableIdentifiers {
+            let parts = id.split(separator: "_")
+            guard parts.count == 2 else { continue }
+            let lang = parts[0], region = parts[1]
+            guard (lang.count == 2 || lang.count == 3), region.count == 2,
+                  lang.allSatisfy({ $0.isLetter && $0.isLowercase }),
+                  region.allSatisfy({ $0.isLetter && $0.isUppercase }) else { continue }
+            set.insert("\(lang)-\(region)")
+        }
+        var list = set.sorted()
+        if !list.contains(profile.language) { list.insert(profile.language, at: 0) }
+        return list
+    }
 
-    private let timezones = [
-        "Asia/Tokyo", "Asia/Seoul", "Asia/Shanghai", "Asia/Taipei",
-        "Asia/Singapore", "Asia/Bangkok", "Asia/Jakarta", "Asia/Ho_Chi_Minh",
-        "America/New_York", "America/Chicago", "America/Los_Angeles",
-        "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin",
-        "Europe/Madrid", "Europe/Moscow", "Australia/Sydney", "Asia/Dubai"
-    ]
+    private func languageLabel(_ code: String) -> String {
+        let name = Locale(identifier: "zh-Hans")
+            .localizedString(forIdentifier: code.replacingOccurrences(of: "-", with: "_")) ?? ""
+        return name.isEmpty ? code : "\(name)（\(code)）"
+    }
+
+    /// 完整时区列表：系统 IANA 数据库全部标识符（四百余条）。
+    private var timezones: [String] {
+        var list = TimeZone.knownTimeZoneIdentifiers.sorted()
+        if !list.contains(profile.timezoneID) { list.insert(profile.timezoneID, at: 0) }
+        return list
+    }
+
+    private var cameraURLText: Binding<String> {
+        Binding(
+            get: { profile.cameraVideoURL ?? "" },
+            set: { profile.cameraVideoURL = $0.isEmpty ? nil : $0 })
+    }
 
     var body: some View {
         // 必须自己包 NavigationStack：本视图是从 sheet 弹出的，
@@ -103,11 +127,17 @@ struct ProfileEditorView: View {
 
             Section {
                 Picker("语言", selection: $profile.language) {
-                    ForEach(languages, id: \.self) { Text($0).tag($0) }
+                    ForEach(languages, id: \.self) { Text(languageLabel($0)).tag($0) }
                 }
                 Picker("时区", selection: $profile.timezoneID) {
                     ForEach(timezones, id: \.self) { Text($0).tag($0) }
                 }
+                Toggle("语言跟随出口 IP", isOn: $profile.langAuto)
+                Toggle("时区跟随出口 IP", isOn: $profile.tzAuto)
+                Toggle("请勿跟踪（DNT）", isOn: $profile.doNotTrack)
+                TextField("摄像头视频源 URL（留空=真实摄像头）", text: cameraURLText)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
                 TextField("手动语言列表（逗号分隔，留空=跟随 IP）", text: manualLanguagesText)
                     .autocorrectionDisabled()
                 TextField("地区 locale（可留空）", text: localeText)
@@ -121,7 +151,7 @@ struct ProfileEditorView: View {
             } header: {
                 Text("语言 / 时区")
             } footer: {
-                Text("语言和时区以这里为准，不会被出口 IP 覆盖；定位只供地理坐标和出口信息显示。纬度/经度都填时，定位按填的坐标应答。")
+                Text("语言/时区默认以这里为准（手动模式）；打开「跟随出口 IP」后按出口检测值自动对齐（AdsPower 的 manual / detected 双模式）。定位只供地理坐标和出口信息显示。纬度/经度都填时，定位按填的坐标应答。")
                     .font(.caption2)
             }
 

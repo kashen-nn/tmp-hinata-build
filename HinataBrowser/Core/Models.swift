@@ -149,6 +149,16 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     /// 地区（Octo MobileConfigDTO 的 locale 字段），如 ja-JP；nil = 用 language。
     var locale: String? = nil
     var timezoneID: String = "Asia/Tokyo"
+    /// 语言/时区来源模式（AdsPower ProfileDTO 的 localeMode/timezoneMode）：
+    /// false = manual（以这里设的为准），true = 跟随出口 IP 检测值。
+    var langAuto: Bool = false
+    var tzAuto: Bool = false
+    /// 请勿跟踪（AdsPower 启动配置的 doNotTrack）：开 = 请求带 DNT: 1
+    /// 头且 navigator.doNotTrack = "1"。
+    var doNotTrack: Bool = false
+    /// 摄像头视频源（AdsPower 的 cameraVideoSource）：填视频 URL 后
+    /// getUserMedia 的视频轨用该视频的 captureStream 代替真实摄像头。
+    var cameraVideoURL: String? = nil
     /// 手动地理坐标（AdsPower ProfileDTO 的 manualLatitude/manualLongitude）：
     /// 两项都填才生效，优先于出口 IP 定位；都空 = 用定位结果。
     var geoLatitude: Double? = nil
@@ -331,7 +341,7 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
 extension BrowserProfile {
     enum CodingKeys: String, CodingKey {
         case id, name, group, notes, tags, startURL, presetID, userAgent, platform, language,
-             languagesManual, locale, geoLatitude, geoLongitude,
+             languagesManual, locale, geoLatitude, geoLongitude, langAuto, tzAuto, doNotTrack, cameraVideoURL,
              timezoneID, screenWidth, screenHeight, devicePixelRatio,
              hardwareConcurrency, deviceMemory, webGLVendor, webGLRenderer,
              canvasNoise, audioNoise, webrtcMode, hardenDescriptors, autoRotateFingerprint, blockWebRTC,
@@ -358,6 +368,10 @@ extension BrowserProfile {
         geoLongitude = try c.decodeIfPresent(Double.self, forKey: .geoLongitude) ?? nil
         locale = try c.decodeIfPresent(String.self, forKey: .locale) ?? nil
         timezoneID = try c.decodeIfPresent(String.self, forKey: .timezoneID) ?? d.timezoneID
+        langAuto = try c.decodeIfPresent(Bool.self, forKey: .langAuto) ?? d.langAuto
+        tzAuto = try c.decodeIfPresent(Bool.self, forKey: .tzAuto) ?? d.tzAuto
+        doNotTrack = try c.decodeIfPresent(Bool.self, forKey: .doNotTrack) ?? d.doNotTrack
+        cameraVideoURL = try c.decodeIfPresent(String.self, forKey: .cameraVideoURL) ?? nil
         screenWidth = try c.decodeIfPresent(Int.self, forKey: .screenWidth) ?? d.screenWidth
         screenHeight = try c.decodeIfPresent(Int.self, forKey: .screenHeight) ?? d.screenHeight
         devicePixelRatio = try c.decodeIfPresent(Double.self, forKey: .devicePixelRatio) ?? d.devicePixelRatio
@@ -392,26 +406,21 @@ extension BrowserProfile {
     }
 }
 
-// MARK: - Octo 兼容导入模型
+// MARK: - AdsPower 格式导入模型
 
-/// Octo Browser 导出的 profile 大致形状（字段名按其 API 约定的常见形态），
-/// 这里做宽松解析，能对上的就对上，对不上就落默认值。
-struct OctoProfileDTO: Decodable {
-    var uuid: String?
-    var title: String?
-    var notes: String?
-    var user_agent: String?
-    var platform: String?
-    var screen_width: Int?
-    var screen_height: Int?
-    var hardware_concurrency: Int?
-    var device_memory: Int?
-    var timezone: String?
-    var locale: String?
-    var proxy: OctoProxyDTO?
-    var tags: [String]?
+/// AdsPower 导出的 profile 形状（字段名按其 ProfileDTO：manualLocale /
+/// manualTimezone / manualLatitude / manualLongitude / userAgent / proxy），
+/// 宽松解析：驼峰与下划线两种拼写都认，对不上就落默认值。
+struct AdsPowerProfileDTO: Decodable {
+    var name: String?
+    var userAgent: String?
+    var manualLocale: String?
+    var manualTimezone: String?
+    var manualLatitude: Double?
+    var manualLongitude: Double?
+    var proxy: AdsPowerProxyDTO?
 
-    struct OctoProxyDTO: Decodable {
+    struct AdsPowerProxyDTO: Decodable {
         var type: String?
         var host: String?
         var port: Int?
@@ -419,18 +428,36 @@ struct OctoProfileDTO: Decodable {
         var password: String?
     }
 
+    private enum K: String, CodingKey {
+        case name, title, userAgent, user_agent
+        case manualLocale, locale, manualTimezone, timezone
+        case manualLatitude, manualLongitude, proxy
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: K.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+            ?? c.decodeIfPresent(String.self, forKey: .title)
+        userAgent = try c.decodeIfPresent(String.self, forKey: .userAgent)
+            ?? c.decodeIfPresent(String.self, forKey: .user_agent)
+        manualLocale = try c.decodeIfPresent(String.self, forKey: .manualLocale)
+            ?? c.decodeIfPresent(String.self, forKey: .locale)
+        manualTimezone = try c.decodeIfPresent(String.self, forKey: .manualTimezone)
+            ?? c.decodeIfPresent(String.self, forKey: .timezone)
+        manualLatitude = try c.decodeIfPresent(Double.self, forKey: .manualLatitude)
+        manualLongitude = try c.decodeIfPresent(Double.self, forKey: .manualLongitude)
+        proxy = try c.decodeIfPresent(AdsPowerProxyDTO.self, forKey: .proxy)
+    }
+
     func toProfile() -> BrowserProfile {
         var p = BrowserProfile()
-        p.name = title ?? "Octo 导入"
-        p.notes = notes ?? ""
-        p.tags = tags ?? []
-        if let ua = user_agent, !ua.isEmpty { p.userAgent = ua }
-        if let w = screen_width { p.screenWidth = w }
-        if let h = screen_height { p.screenHeight = h }
-        if let hc = hardware_concurrency { p.hardwareConcurrency = hc }
-        if let dm = device_memory { p.deviceMemory = dm }
-        if let tz = timezone, !tz.isEmpty { p.timezoneID = tz }
-        if let lc = locale, !lc.isEmpty { p.language = lc }
+        p.name = name ?? "AdsPower 导入"
+        if let ua = userAgent, !ua.isEmpty { p.userAgent = ua }
+        if let lc = manualLocale, !lc.isEmpty { p.language = lc }
+        if let tz = manualTimezone, !tz.isEmpty { p.timezoneID = tz }
+        if let la = manualLatitude, let lo = manualLongitude {
+            p.geoLatitude = la; p.geoLongitude = lo
+        }
         if let px = proxy {
             switch (px.type ?? "").lowercased() {
             case "socks5", "socks": p.proxyType = .socks5
