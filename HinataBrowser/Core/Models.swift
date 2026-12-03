@@ -94,14 +94,14 @@ struct DevicePreset: Identifiable, Equatable {
     /// 版本必须与真实 WebKit 引擎一致，站点会特性探测真实 JS 引擎版本，
     /// 对不上就是破绽。只变机型级参数（屏幕 / 核数）。真机升级系统后，
     /// 这里的 UA 版本要跟着升。
-    /// deviceMemory 按 Octo 的做法注入（配置驱动，Navigator.prototype）：
-    /// Mitchell 2026-12-01 指示与 Octo 一模一样，覆盖此前"不注入"的判断。
+    /// deviceMemory 按 AdsPower 的做法注入（配置驱动，Navigator.prototype）：
+    /// Mitchell 2026-12-01 指示与 AdsPower 一模一样，覆盖此前"不注入"的判断。
     static func named(_ id: String) -> DevicePreset {
         all.first { $0.id == id } ?? all[2]
     }
 
     /// iOS 小版本变体（真实设备在野分布）：引擎始终是真机 27.2 WebKit，
-    /// 27.0/27.1 是同一大版本差一个小版本，Octo 同样按环境轮换 UA 版本。
+    /// 27.0/27.1 是同一大版本差一个小版本，AdsPower 同样按环境轮换 UA 版本。
     /// 加权让多数环境落在与真机完全一致的 27.2。
     static let osVariants: [(os: String, version: String)] = [
         ("27_2", "27.2"), ("27_2", "27.2"), ("27_1", "27.1"), ("27_0", "27.0")
@@ -142,17 +142,18 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     var userAgent: String = DevicePreset.named("iphone15").userAgent
     var platform: String = "iPhone"
     var language: String = "ja-JP"
-    /// 手动语言列表（照 Octo MobileConfigDTO 的 languages 来源枚举：
+    /// 手动语言列表（照 AdsPower MobileConfigDTO 的 languages 来源枚举：
     /// 有值 = manual([String])，nil/空 = ip 跟随出口）。Optional 存储属性
     /// 保证旧环境 JSON 缺这两个键时仍可解码。
     var languagesManual: [String]? = nil
-    /// 地区（Octo MobileConfigDTO 的 locale 字段），如 ja-JP；nil = 用 language。
+    /// 地区（AdsPower MobileConfigDTO 的 locale 字段），如 ja-JP；nil = 用 language。
     var locale: String? = nil
     var timezoneID: String = "Asia/Tokyo"
     /// 语言/时区来源模式（AdsPower ProfileDTO 的 localeMode/timezoneMode）：
-    /// false = manual（以这里设的为准），true = 跟随出口 IP 检测值。
-    var langAuto: Bool = false
-    var tzAuto: Bool = false
+    /// 默认 detected = 跟随出口 IP 检测值（AdsPower 的规则）；在编辑器里
+    /// 关掉开关即切回 manual（以这里设的为准）。
+    var langAuto: Bool = true
+    var tzAuto: Bool = true
     /// 请勿跟踪（AdsPower 启动配置的 doNotTrack）：开 = 请求带 DNT: 1
     /// 头且 navigator.doNotTrack = "1"。
     var doNotTrack: Bool = false
@@ -172,6 +173,26 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
     var webGLRenderer: String = "Apple GPU"
     var canvasNoise: Bool = true
     var audioNoise: Bool = true
+    /// 分项稳定噪声 ID（AdsPower 的 canvasID/audioID/clientRectsID/
+    /// webglImageID）：各指纹项独立种子，0 = 按环境 ID 稳定派生。
+    var canvasNoiseID: Int = 0
+    var audioNoiseID: Int = 0
+    var rectsNoiseID: Int = 0
+    var webglNoiseID: Int = 0
+    /// 语音伪装开关（AdsPower 的 speechSwitch），关 = 不轮转语音列表。
+    var speechEnabled: Bool = true
+    /// 自动分辨率（AdsPower 的 automaticScreenResolution）：开 = 用真机
+    /// 屏幕尺寸，不伪装 Screen/DPR。
+    var screenAuto: Bool = false
+    /// WebGL 伪装开关：关 = vendor/renderer 返回真机原生值。
+    var webGLSpoof: Bool = true
+    /// 最近一次出口检测到的值（AdsPower 的 detectedLocale/timezone/
+    /// country/region/city）：仅展示与对照，永不作为生效值。
+    var lastDetectedLanguage: String? = nil
+    var lastDetectedTimezone: String? = nil
+    var lastDetectedCountry: String? = nil
+    var lastDetectedRegion: String? = nil
+    var lastDetectedCity: String? = nil
     /// WebRTC 行为："altered" 按 IP 替换 / "disabled" 彻底禁用 / "real" 不处理
     var webrtcMode: String = "altered"
     /// 是否硬化属性描述符（去掉可被探测的覆写痕迹）
@@ -247,7 +268,7 @@ struct BrowserProfile: Identifiable, Codable, Equatable {
 
     /// 自洽性检查（移植自 v3.0）：返回发现的问题列表（空 = 通过）。
     /// 与 v3.0 的一处差异：deviceMemory 不写死为 4，而是与预设值比对
-    /// ——合并版按 Octo 的配置驱动取值（各机型 8/6/4），写死 4 会误报。
+    /// ——合并版按 AdsPower 的配置驱动取值（各机型 8/6/4），写死 4 会误报。
     var consistencyIssues: [String] {
         var issues: [String] = []
         let preset = DevicePreset.named(presetID)
@@ -342,6 +363,8 @@ extension BrowserProfile {
     enum CodingKeys: String, CodingKey {
         case id, name, group, notes, tags, startURL, presetID, userAgent, platform, language,
              languagesManual, locale, geoLatitude, geoLongitude, langAuto, tzAuto, doNotTrack, cameraVideoURL,
+             canvasNoiseID, audioNoiseID, rectsNoiseID, webglNoiseID, speechEnabled, screenAuto, webGLSpoof,
+             lastDetectedLanguage, lastDetectedTimezone, lastDetectedCountry, lastDetectedRegion, lastDetectedCity,
              timezoneID, screenWidth, screenHeight, devicePixelRatio,
              hardwareConcurrency, deviceMemory, webGLVendor, webGLRenderer,
              canvasNoise, audioNoise, webrtcMode, hardenDescriptors, autoRotateFingerprint, blockWebRTC,
@@ -372,6 +395,18 @@ extension BrowserProfile {
         tzAuto = try c.decodeIfPresent(Bool.self, forKey: .tzAuto) ?? d.tzAuto
         doNotTrack = try c.decodeIfPresent(Bool.self, forKey: .doNotTrack) ?? d.doNotTrack
         cameraVideoURL = try c.decodeIfPresent(String.self, forKey: .cameraVideoURL) ?? nil
+        canvasNoiseID = try c.decodeIfPresent(Int.self, forKey: .canvasNoiseID) ?? d.canvasNoiseID
+        audioNoiseID = try c.decodeIfPresent(Int.self, forKey: .audioNoiseID) ?? d.audioNoiseID
+        rectsNoiseID = try c.decodeIfPresent(Int.self, forKey: .rectsNoiseID) ?? d.rectsNoiseID
+        webglNoiseID = try c.decodeIfPresent(Int.self, forKey: .webglNoiseID) ?? d.webglNoiseID
+        speechEnabled = try c.decodeIfPresent(Bool.self, forKey: .speechEnabled) ?? d.speechEnabled
+        screenAuto = try c.decodeIfPresent(Bool.self, forKey: .screenAuto) ?? d.screenAuto
+        webGLSpoof = try c.decodeIfPresent(Bool.self, forKey: .webGLSpoof) ?? d.webGLSpoof
+        lastDetectedLanguage = try c.decodeIfPresent(String.self, forKey: .lastDetectedLanguage) ?? nil
+        lastDetectedTimezone = try c.decodeIfPresent(String.self, forKey: .lastDetectedTimezone) ?? nil
+        lastDetectedCountry = try c.decodeIfPresent(String.self, forKey: .lastDetectedCountry) ?? nil
+        lastDetectedRegion = try c.decodeIfPresent(String.self, forKey: .lastDetectedRegion) ?? nil
+        lastDetectedCity = try c.decodeIfPresent(String.self, forKey: .lastDetectedCity) ?? nil
         screenWidth = try c.decodeIfPresent(Int.self, forKey: .screenWidth) ?? d.screenWidth
         screenHeight = try c.decodeIfPresent(Int.self, forKey: .screenHeight) ?? d.screenHeight
         devicePixelRatio = try c.decodeIfPresent(Double.self, forKey: .devicePixelRatio) ?? d.devicePixelRatio
@@ -404,6 +439,16 @@ extension BrowserProfile {
         isFavorite = try c.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? d.isFavorite
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? d.archived
     }
+}
+
+/// 稳定派生分项噪声种子：FNV-1a（环境 ID + 项名），跨启动稳定。
+func stableNoiseSeed(for id: UUID, tag: String) -> Int {
+    var h: UInt64 = 0xcbf29ce484222325
+    for b in (id.uuidString + ":" + tag).utf8 {
+        h ^= UInt64(b)
+        h = h &* 0x100000001b3
+    }
+    return Int(h % 1_000_000_000) + 1
 }
 
 // MARK: - AdsPower 格式导入模型

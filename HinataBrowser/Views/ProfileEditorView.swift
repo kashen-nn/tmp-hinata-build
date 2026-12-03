@@ -138,6 +138,11 @@ struct ProfileEditorView: View {
                 TextField("摄像头视频源 URL（留空=真实摄像头）", text: cameraURLText)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
+                if profile.lastDetectedLanguage != nil || profile.lastDetectedTimezone != nil {
+                    Text("检测值（出口）：\(profile.lastDetectedLanguage ?? "—") · \(profile.lastDetectedTimezone ?? "—") · \(profile.lastDetectedCity ?? "") \(profile.lastDetectedCountry ?? "")")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 TextField("手动语言列表（逗号分隔，留空=跟随 IP）", text: manualLanguagesText)
                     .autocorrectionDisabled()
                 TextField("地区 locale（可留空）", text: localeText)
@@ -151,12 +156,17 @@ struct ProfileEditorView: View {
             } header: {
                 Text("语言 / 时区")
             } footer: {
-                Text("语言/时区默认以这里为准（手动模式）；打开「跟随出口 IP」后按出口检测值自动对齐（AdsPower 的 manual / detected 双模式）。定位只供地理坐标和出口信息显示。纬度/经度都填时，定位按填的坐标应答。")
+                Text("默认跟随出口 IP 自动对齐（AdsPower 的 detected 规则）；关掉「跟随出口 IP」开关后，以这里手动设的为准（manual）。定位只供地理坐标和出口信息显示。纬度/经度都填时，定位按填的坐标应答。")
                     .font(.caption2)
             }
 
             Section {
                 Toggle("每次打开自动换指纹", isOn: $profile.autoRotateFingerprint)
+                Toggle("Canvas 噪声", isOn: $profile.canvasNoise)
+                Toggle("音频噪声", isOn: $profile.audioNoise)
+                Toggle("语音伪装", isOn: $profile.speechEnabled)
+                Toggle("WebGL 伪装", isOn: $profile.webGLSpoof)
+                Toggle("自动分辨率（用真机屏幕）", isOn: $profile.screenAuto)
                 Toggle("硬化属性描述符", isOn: $profile.hardenDescriptors)
                 Picker("WebRTC", selection: $profile.webrtcMode) {
                     Text("按 IP 替换").tag("altered")

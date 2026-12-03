@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 /// 浏览器窗口：多标签页 + 顶部出口信息 + 检测工具菜单
-/// 对标 Octo 的 profile 窗口。
+/// 对标 AdsPower 的 profile 窗口。
 struct BrowserView: View {
     let profile: BrowserProfile
     var onClose: () -> Void
@@ -171,19 +171,27 @@ struct BrowserView: View {
         // 整套一起换；存档里的指纹不改，关掉开关即回到固定模式
         var effective = effectiveIn
         if effective.autoRotateFingerprint {
+            effective.canvasNoiseID = Int.random(in: 1...1_999_999_999)
+            effective.audioNoiseID = Int.random(in: 1...1_999_999_999)
+            effective.rectsNoiseID = Int.random(in: 1...1_999_999_999)
+            effective.webglNoiseID = Int.random(in: 1...1_999_999_999)
             let s = Int.random(in: 1...1_999_999_999)
             effective.sessionSeed = s
             // UA 只在还是预设原版时才换变体，用户手改过的 UA 不碰
+            if effective.canvasNoiseID == 0 { effective.canvasNoiseID = stableNoiseSeed(for: effective.id, tag: "canvas") }
+            if effective.audioNoiseID == 0 { effective.audioNoiseID = stableNoiseSeed(for: effective.id, tag: "audio") }
+            if effective.rectsNoiseID == 0 { effective.rectsNoiseID = stableNoiseSeed(for: effective.id, tag: "rects") }
+            if effective.webglNoiseID == 0 { effective.webglNoiseID = stableNoiseSeed(for: effective.id, tag: "webgl") }
             if DevicePreset.stockPreset(forUserAgent: effective.userAgent) != nil {
                 effective.userAgent = DevicePreset.named(effective.presetID)
                     .variantUserAgent(seed: s)
             }
         }
-        // 请求头语言与 Octo 对齐：Octo 从不写 AppleLanguages，BrowserScan
+        // 请求头语言与 AdsPower 对齐：AdsPower 从不写 AppleLanguages，BrowserScan
         // 顶部那行 language 恒等于手机系统语言、切环境不变。Hinata 早期
         // 按环境写这一项，真机三版实证只会串成上一个环境的语言
         // （v11 加拿大显 ja、v12 东京显 en-CA、v15 加州显 ja），故删除
-        // 写入并清掉已存的污染值，回到与 Octo 相同的系统回退状态。
+        // 写入并清掉已存的污染值，回到与 AdsPower 相同的系统回退状态。
         // 页面内语言仍由注入层按环境跟随，不受此项影响。
         UserDefaults.standard.removeObject(forKey: "AppleLanguages")
 

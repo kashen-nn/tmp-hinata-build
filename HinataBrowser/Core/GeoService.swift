@@ -54,7 +54,7 @@ enum GeoService {
         return URLSession(configuration: config)
     }
 
-    // MARK: - 解析（照 Octo 3.2.0 的 PublicIPResolver 反编译实证）
+    // MARK: - 解析（照 AdsPower 3.2.0 的 PublicIPResolver 反编译实证）
 
     /// 单源顺序查询：ipapi.co 主查，失败才回退 ifconfig.co；
     /// 查询走环境自己的代理（makeSession），结果即该环境的出口信息。
@@ -172,12 +172,12 @@ enum GeoService {
         guard let data = UserDefaults.standard.data(forKey: cacheKey(profile.id)),
               let geo = try? JSONDecoder().decode(GeoResult.self, from: data) else { return nil }
         // 超过 TTL 的缓存按没有处理：换了出口国家再进来必须重新定位，
-        // 不能整场用旧国家的语言/时区（Octo 的 resolver 同样是 300 秒 TTL）。
+        // 不能整场用旧国家的语言/时区（AdsPower 的 resolver 同样是 300 秒 TTL）。
         guard Date().timeIntervalSince(geo.fetchedAt) <= cacheTTL else { return nil }
         return geo
     }
 
-    /// Octo 的 PublicIPResolver 缓存 TTL 为 300 秒（反编译实证）；
+    /// AdsPower 的 PublicIPResolver 缓存 TTL 为 300 秒（反编译实证）；
     /// 这里存入时打时间戳，缓存新旧以此为准。
     static let cacheTTL: TimeInterval = 300
 
@@ -196,7 +196,7 @@ enum GeoService {
 }
 
 extension GeoService {
-    // MARK: 代理测试（照 Octo：填完代理能立刻测通不通）
+    // MARK: 代理测试（照 AdsPower：填完代理能立刻测通不通）
 
     /// 用指定代理发一次请求，返回出口 IP 与国家；失败返回原因。
     static func testProxy(type: ProxyType, host: String, port: Int,

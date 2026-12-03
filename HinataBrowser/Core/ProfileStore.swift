@@ -89,6 +89,17 @@ final class ProfileStore: ObservableObject {
         var migrated = decoded
         for i in migrated.indices { normalizeUserAgent(&migrated[i]) }
         profiles = migrated.sorted { $0.createdAt < $1.createdAt }
+        // 一次性迁移（2026-12-03，Mitchell：「规则也全搬」）：既有环境统一
+        // 切到 AdsPower 的默认规则——语言/时区跟随出口 IP；之后他可在
+        // 编辑器里逐个关掉改回手动。只跑一次，不覆盖他之后的手动选择。
+        if !UserDefaults.standard.bool(forKey: "hinata.autosV22") {
+            for i in profiles.indices {
+                profiles[i].langAuto = true
+                profiles[i].tzAuto = true
+            }
+            UserDefaults.standard.set(true, forKey: "hinata.autosV22")
+            save()
+        }
         localRevision = UserDefaults.standard.integer(forKey: "hb.revision")
     }
 
@@ -201,6 +212,11 @@ final class ProfileStore: ObservableObject {
         profiles[idx].lastExitIP = geo.ip
         profiles[idx].lastExitCountry = geo.countryCode
         profiles[idx].lastExitCity = geo.city
+        profiles[idx].lastDetectedLanguage = geo.language.isEmpty ? nil : geo.language
+        profiles[idx].lastDetectedTimezone = geo.timezoneID.isEmpty ? nil : geo.timezoneID
+        profiles[idx].lastDetectedCountry = geo.countryCode.isEmpty ? nil : geo.countryCode
+        profiles[idx].lastDetectedRegion = geo.region.isEmpty ? nil : geo.region
+        profiles[idx].lastDetectedCity = geo.city.isEmpty ? nil : geo.city
         // 只写出口展示信息。语言/时区是用户在环境里手动设的主要值，
         // 定位结果永不写回覆盖（2026-12-02 定；早先的写回正是旧版
         // 语言被出口污染、串环境的来源之一）。

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 指纹栈（2026-12-03 起全面换 AdsPower 的做法，Octo 引擎已移除——
+/// 指纹栈（2026-12-03 起全面换 AdsPower 的做法，AdsPower 引擎已移除——
 /// Mitchell 定版：所有东西除了登录/订阅全搬 AdsPower，Octo 的不要）。
 ///
 /// 组成（全部在语言层一次注入，文档开始、所有 frame）：
@@ -823,7 +823,7 @@ enum FingerprintScript {
 
     // MARK: - 表单提交快照（非指纹面：POST 原样重发的数据来源）
 
-    /// Intl 语言对齐（Octo 引擎没覆盖的部分）：搬入开源项目 Apify fingerprint-suite
+    /// Intl 语言对齐（AdsPower 引擎没覆盖的部分）：搬入开源项目 Apify fingerprint-suite
     /// 的 JS 注入层（utils.js 原文 + overrideIntlAPI），让 Intl 在页面没指定语言时
     /// 默认用环境语言，resolvedOptions().locale 与 navigator.language 一致，
     /// 不被检测站标红。显式传语言的调用不受影响。
@@ -831,7 +831,7 @@ enum FingerprintScript {
     /// 引擎脚本中途抛错也波及不到它。内容 = fingerprint-suite 的 Intl 代理
     /// + Date/Number/String 的 toLocale* 内建方法包裹（不经过 Intl 对象，
     /// 引擎锁住 Intl 时这层仍生效）+ defineProperty 版构造器回退。
-    static func languageLayer(language: String, seed: Int, acceptLanguage: String, timezone: String, webglVendor: String, webglRenderer: String, platform: String, hardwareConcurrency: Int, deviceMemory: Int, screenWidth: Int, screenHeight: Int, devicePixelRatio: Double, webrtcMode: String, webrtcIP: String, geoLatitude: Double?, geoLongitude: Double?, doNotTrack: Bool, cameraURL: String) -> String {
+    static func languageLayer(language: String, seed: Int, acceptLanguage: String, timezone: String, webglVendor: String, webglRenderer: String, platform: String, hardwareConcurrency: Int, deviceMemory: Int, screenWidth: Int, screenHeight: Int, devicePixelRatio: Double, webrtcMode: String, webrtcIP: String, geoLatitude: Double?, geoLongitude: Double?, doNotTrack: Bool, cameraURL: String, canvasID: Int, audioID: Int, rectsID: Int, webglID: Int, speechEnabled: Bool, screenAuto: Bool, webGLSpoof: Bool, canvasNoise: Bool, audioNoise: Bool) -> String {
         let safe = language
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -856,6 +856,15 @@ enum FingerprintScript {
             + "const __HB_WEBRTC_IP = \"" + esc(webrtcIP) + "\";\n"
             + "const __HB_WEBRTC_LOCAL = \"192.168.1.\(2 + (abs(seed) % 250))\";\n"
             + "const __HB_DNT = \(doNotTrack);\n"
+            + "const __HB_CANVAS_ID = \(canvasID);\n"
+            + "const __HB_AUDIO_ID = \(audioID);\n"
+            + "const __HB_RECTS_ID = \(rectsID);\n"
+            + "const __HB_WEBGL_ID = \(webglID);\n"
+            + "const __HB_SPEECH = \(speechEnabled);\n"
+            + "const __HB_SCREEN_AUTO = \(screenAuto);\n"
+            + "const __HB_WEBGL_SPOOF = \(webGLSpoof ? 1 : 0);\n"
+            + "const __HB_CANVAS_NOISE = \(canvasNoise ? 1 : 0);\n"
+            + "const __HB_AUDIO_NOISE = \(audioNoise ? 1 : 0);\n"
             + "const __HB_CAMERA_URL = \"" + esc(cameraURL) + "\";\n"
             + (geoLatitude != nil && geoLongitude != nil
                 ? "const __HB_GEO_LAT = \(geoLatitude!);\nconst __HB_GEO_LON = \(geoLongitude!);\n"
@@ -1188,9 +1197,19 @@ enum FingerprintScript {
         // reads get a deterministic sub-pixel shift keyed by the session
         // seed, so getBoundingClientRect/getClientRects hashes differ per
         // fingerprint while layouts stay visually identical (max 0.0001px).
-        // __HB_SEED is in scope.
+        // __HB_RECTS_ID is in scope (0 = fall back to index-based shift).
         (() => {
           try {
+            const RSEED = (typeof __HB_RECTS_ID === "number") ? __HB_RECTS_ID >>> 0 : 0;
+            function mulberry(seed) {
+              let a = seed >>> 0;
+              return function () {
+                a = (a + 0x6D2B79F5) | 0;
+                let t = Math.imul(a ^ (a >>> 15), 1 | a);
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+              };
+            }
             const SEED = (typeof __HB_SEED === "number" ? __HB_SEED : 0) >>> 0;
             if (!SEED) return;
             let reg = null;
@@ -1212,7 +1231,7 @@ enum FingerprintScript {
               return ((t % 2001) - 1000) / 1000;
             };
             const shiftRect = (rect, index) => {
-              const delta = value(index) * 0.0001;
+              const delta = RSEED ? (mulberry((RSEED ^ Math.imul(index + 1, 2654435761)) >>> 0)() - 0.5) * 0.0002 : value(index) * 0.0001;
               return new DOMRect(rect.x + delta, rect.y + delta, rect.width, rect.height);
             };
             const patchRects = (proto) => {
@@ -1256,10 +1275,11 @@ enum FingerprintScript {
         // fields existed in Hinata but nothing consumed them until now),
         // and readPixels output gets the same seeded ±1 treatment as the
         // 2D canvas export path in the noise layer.
-        // __HB_SEED, __HB_WEBGL_VENDOR, __HB_WEBGL_RENDERER are in scope.
+        // __HB_SEED, __HB_WEBGL_ID, __HB_WEBGL_SPOOF, __HB_WEBGL_VENDOR, __HB_WEBGL_RENDERER are in scope.
         (() => {
           try {
-            const SEED = (typeof __HB_SEED === "number" ? __HB_SEED : 0) >>> 0;
+            const SEED = (typeof __HB_WEBGL_ID === "number" && __HB_WEBGL_ID ? __HB_WEBGL_ID : ((typeof __HB_SEED === "number" ? __HB_SEED : 0))) >>> 0;
+            const SPOOF = (typeof __HB_WEBGL_SPOOF === "number" ? __HB_WEBGL_SPOOF : 1) !== 0;
             const VENDOR = (typeof __HB_WEBGL_VENDOR === "string") ? __HB_WEBGL_VENDOR : "";
             const RENDERER = (typeof __HB_WEBGL_RENDERER === "string") ? __HB_WEBGL_RENDERER : "";
             let reg = null;
@@ -1282,7 +1302,7 @@ enum FingerprintScript {
             };
             const patchPrototype = (proto) => {
               if (!proto) return;
-              if ((VENDOR || RENDERER) && typeof proto.getParameter === "function") {
+              if (SPOOF && (VENDOR || RENDERER) && typeof proto.getParameter === "function") {
                 const native = proto.getParameter;
                 const w = function (parameter) {
                   try {
@@ -1333,6 +1353,7 @@ enum FingerprintScript {
         // __HB_SEED is in scope.
         (() => {
           try {
+            if (typeof __HB_SPEECH === "boolean" && !__HB_SPEECH) return;
             if (window.__hbVoicesPatched) return;
             if (!window.speechSynthesis || !window.SpeechSynthesis) return;
             window.__hbVoicesPatched = true;
@@ -1619,8 +1640,8 @@ enum FingerprintScript {
     /// 核心值层：navigator 的 platform/hardwareConcurrency/deviceMemory、
     /// Screen 几何与 devicePixelRatio 按环境值定义（页面 + Worker)。
     private static let coreLayer = #"""
-        // Core navigator/screen values (replaces the Octo engine's config
-        // application — Mitchell 2026-12-03: Octo out, AdsPower approach
+        // Core navigator/screen values (replaces the AdsPower engine's config
+        // application — Mitchell 2026-12-03: AdsPower out, AdsPower approach
         // in; AdsPower likewise sets these as per-profile getters/values).
         // Page + workers: Navigator/WorkerNavigator platform,
         // hardwareConcurrency, deviceMemory; page-only Screen geometry and
@@ -1657,7 +1678,7 @@ enum FingerprintScript {
               if (MEM > 0) defGet(WorkerNavigator.prototype, "deviceMemory", MEM);
             }
             // navigator.language/languages + Intl default timezone: these
-            // were the Octo engine's job (it read them from __FP_CONFIG);
+            // were the AdsPower engine's job (it read them from __FP_CONFIG);
             // with the engine gone this layer owns them. AdsPower leaves
             // navigator.language to WebKit, but Hinata has spoofed it all
             // along and dropping it would regress every detector that reads
@@ -1706,7 +1727,10 @@ enum FingerprintScript {
                 Intl.DateTimeFormat = DTFProxy;
               } catch (e) {}
             }
-            if (typeof window !== "undefined" && typeof Screen !== "undefined") {
+            // automaticScreenResolution (AdsPower): when on, the real screen
+            // geometry is left untouched — no spoofed width/height/DPR.
+            const SCREEN_AUTO = (typeof __HB_SCREEN_AUTO === "boolean") ? __HB_SCREEN_AUTO : false;
+            if (!SCREEN_AUTO && typeof window !== "undefined" && typeof Screen !== "undefined") {
               const W = (typeof __HB_SCREEN_W === "number") ? __HB_SCREEN_W : 0;
               const H = (typeof __HB_SCREEN_H === "number") ? __HB_SCREEN_H : 0;
               if (W > 0 && H > 0) {
@@ -1735,7 +1759,7 @@ enum FingerprintScript {
     /// altered = host 候选改写假局域网地址、srflx 改写出口 IP(SDP + 事件）;
     /// real = 不处理。
     private static let webrtcLayer = #"""
-        // WebRTC handling by profile mode (replaces the Octo engine's
+        // WebRTC handling by profile mode (replaces the AdsPower engine's
         // WebRTC machinery after Mitchell's 2026-12-03 switch to AdsPower):
         //  - "disabled": AdsPower's own module — the RTCPeerConnection
         //    constructor is wrapped to force iceServers: [] and
@@ -1927,9 +1951,12 @@ enum FingerprintScript {
         """#
 
     private static let noiseLayer = #"""
-        // Seeded fingerprint noise — canvas + audio.
+        // Seeded fingerprint noise — canvas + audio (AdsPower fingerprint
+        // module: canvasID/audioID are independent per-item seeds, not one
+        // shared seed; 0 = that item's noise disabled).
         // Runs inside languageLayer() after the Intl driver (page) and inside
-        // the worker bootstrap after workerDateFix. __HB_SEED is in scope.
+        // the worker bootstrap. __HB_SEED, __HB_CANVAS_ID, __HB_AUDIO_ID,
+        // __HB_CANVAS_NOISE, __HB_AUDIO_NOISE are in scope.
         // Deterministic per seed: same content -> same output within a
         // session; a different seed -> a different canvas/audio hash.
         // Wrappers are registered with the Intl driver's camouflage
@@ -1938,7 +1965,12 @@ enum FingerprintScript {
         (() => {
           try {
             var SEED = (typeof __HB_SEED === "number" ? __HB_SEED : 0) >>> 0;
-            if (!SEED) return;
+            var CSEED = (typeof __HB_CANVAS_ID === "number" && __HB_CANVAS_ID ? __HB_CANVAS_ID : SEED) >>> 0;
+            var ASEED = (typeof __HB_AUDIO_ID === "number" && __HB_AUDIO_ID ? __HB_AUDIO_ID : SEED) >>> 0;
+            var CNOISE = (typeof __HB_CANVAS_NOISE === "number" ? __HB_CANVAS_NOISE : 1) !== 0;
+            var ANOISE = (typeof __HB_AUDIO_NOISE === "number" ? __HB_AUDIO_NOISE : 1) !== 0;
+            if (!CSEED && !ASEED) return;
+            if (!CNOISE && !ANOISE) return;
             var reg = null;
             try { reg = Function.prototype.toString.__hbReg || null; } catch (e) {}
             function camouflage(fn, name, len) {
@@ -1964,7 +1996,7 @@ enum FingerprintScript {
             // pattern depends only on (seed, width, height), so repeated
             // reads of the same canvas agree with each other.
             function perturbPixels(data, w, h) {
-              var rand = mulberry((SEED ^ Math.imul(w, 2654435761) ^ Math.imul(h, 40503)) >>> 0);
+              var rand = mulberry((CSEED ^ Math.imul(w, 2654435761) ^ Math.imul(h, 40503)) >>> 0);
               for (var i = 0; i < data.length; i += 4) {
                 if (rand() < 0.0156) {
                   var c = (rand() * 3) | 0;
@@ -1990,8 +2022,8 @@ enum FingerprintScript {
               camouflage(w, "getImageData", orig.length);
               proto.getImageData = w;
             }
-            if (typeof CanvasRenderingContext2D !== "undefined") wrapGetImageData(CanvasRenderingContext2D.prototype, "page");
-            if (typeof OffscreenCanvasRenderingContext2D !== "undefined") wrapGetImageData(OffscreenCanvasRenderingContext2D.prototype, "off");
+            if (CNOISE && typeof CanvasRenderingContext2D !== "undefined") wrapGetImageData(CanvasRenderingContext2D.prototype, "page");
+            if (CNOISE && typeof OffscreenCanvasRenderingContext2D !== "undefined") wrapGetImageData(OffscreenCanvasRenderingContext2D.prototype, "off");
 
             // ---- Canvas encoding (toDataURL / toBlob / convertToBlob) ----
             // Encode a perturbed copy so the visible canvas is never altered.
@@ -2018,7 +2050,7 @@ enum FingerprintScript {
                 return copy;
               } catch (e) { return null; }
             }
-            if (typeof HTMLCanvasElement !== "undefined") {
+            if (CNOISE && typeof HTMLCanvasElement !== "undefined") {
               var hp = HTMLCanvasElement.prototype;
               if (typeof hp.toDataURL === "function") {
                 var origURL = hp.toDataURL;
@@ -2039,7 +2071,7 @@ enum FingerprintScript {
                 hp.toBlob = wBlob;
               }
             }
-            if (typeof OffscreenCanvas !== "undefined" && typeof OffscreenCanvas.prototype.convertToBlob === "function") {
+            if (CNOISE && typeof OffscreenCanvas !== "undefined" && typeof OffscreenCanvas.prototype.convertToBlob === "function") {
               var op = OffscreenCanvas.prototype;
               var origConv = op.convertToBlob;
               var wConv = function () {
@@ -2052,7 +2084,7 @@ enum FingerprintScript {
 
             // ---- Audio (OfflineAudioContext fingerprint reads) ----
             // Analyser frequency data gets the AdsPower-style epsilon too.
-            if (typeof AnalyserNode !== "undefined" && typeof AnalyserNode.prototype.getFloatFrequencyData === "function") {
+            if (ANOISE && typeof AnalyserNode !== "undefined" && typeof AnalyserNode.prototype.getFloatFrequencyData === "function") {
               var nproto = AnalyserNode.prototype;
               var origFloatFreq = nproto.getFloatFrequencyData;
               var wFloatFreq = function (array) {
@@ -2060,7 +2092,7 @@ enum FingerprintScript {
                 try {
                   if (array) {
                     for (var i = 0; i < array.length; i++) {
-                      var t = (SEED ^ Math.imul(i + 1, 2654435761) ^ 0x85ebca6b) >>> 0;
+                      var t = (ASEED ^ Math.imul(i + 1, 2654435761) ^ 0x85ebca6b) >>> 0;
                       t = Math.imul(t ^ (t >>> 15), 2246822519);
                       t = (t ^ (t >>> 13)) >>> 0;
                       array[i] = array[i] + (((t % 2001) - 1000) / 1000) * 0.00001;
@@ -2074,7 +2106,7 @@ enum FingerprintScript {
             }
             // Epsilon noise on getChannelData, once per (buffer, channel):
             // deterministic from the seed, far below audibility.
-            if (typeof AudioBuffer !== "undefined" && typeof AudioBuffer.prototype.getChannelData === "function") {
+            if (ANOISE && typeof AudioBuffer !== "undefined" && typeof AudioBuffer.prototype.getChannelData === "function") {
               var aproto = AudioBuffer.prototype;
               var origChan = aproto.getChannelData;
               var doneChannels = (typeof WeakMap !== "undefined") ? new WeakMap() : null;
@@ -2086,7 +2118,7 @@ enum FingerprintScript {
                     if (!rec) { rec = {}; doneChannels.set(this, rec); }
                     if (!rec[channel]) {
                       rec[channel] = true;
-                      var rand = mulberry((SEED ^ Math.imul((channel | 0) + 1, 2246822519) ^ Math.imul(data.length, 3266489917)) >>> 0);
+                      var rand = mulberry((ASEED ^ Math.imul((channel | 0) + 1, 2246822519) ^ Math.imul(data.length, 3266489917)) >>> 0);
                       for (var i = 0; i < data.length; i++) {
                         data[i] = data[i] + (rand() - 0.5) * 0.000002;
                       }
@@ -2242,7 +2274,7 @@ enum FingerprintScript {
         """#
 
     /// 表单捕获段：过去拼在指纹脚本尾部，现独立为单独的 WKUserScript
-    /// （注入拼装要与 Octo 逐字一致：配置 + 引擎一个脚本，其余各自独立）。
+    /// （注入拼装要与 AdsPower 逐字一致：配置 + 引擎一个脚本，其余各自独立）。
     static var formCaptureSource: String { formCapture }
 
     private static let formCapture = #"""

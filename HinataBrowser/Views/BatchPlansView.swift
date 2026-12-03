@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 批量任务：把一串「环境 + 网址」编成方案，一键跑。
-/// 这是 iOS 上最接近 Octo 批量操作的形态（无 Local API 的替代）。
+/// 这是 iOS 上最接近 AdsPower 批量操作的形态（无 Local API 的替代）。
 struct BatchPlansView: View {
     @ObservedObject var store: ProfileStore
     @Environment(\.dismiss) private var dismiss

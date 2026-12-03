@@ -2,7 +2,7 @@ import Foundation
 
 /// 多设备同步服务。
 ///
-/// 与 Octo 的云端账号同步不同，这里走 **iCloud Drive**：
+/// 与 AdsPower 的云端账号同步不同，这里走 **iCloud Drive**：
 ///  - 不经过任何第三方服务器，苹果加密信道传输
 ///  - 同一 Apple ID 的设备自动看到同一份 profiles
 ///  - 冲突用 lastUsedAt / createdAt 做时间戳合并（见 ProfileStore）

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 设置与同步（对标 Octo 的团队/同步入口）
+/// 设置与同步（对标 AdsPower 的团队/同步入口）
 struct SettingsView: View {
     @ObservedObject var store: ProfileStore
     @ObservedObject var sync: SyncService

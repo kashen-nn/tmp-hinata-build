@@ -12,7 +12,7 @@ import Foundation
 ///  - **批量清单**：把一串"环境 + URL"存成任务清单，一键依次打开，
 ///    适合小号养号的固定动作（先查IP → 再登账号 → 再检查风控）。
 ///
-/// 与 Octo 的 Local API 的差距要说清楚：Octo 能拿到页面 DOM、执行任意 JS
+/// 与 AdsPower 的 Local API 的差距要说清楚：AdsPower 能拿到页面 DOM、执行任意 JS
 /// 并取回结果；iOS 沙箱内跨 App 做不到。这里只能做到"打开与编排"，
 /// 页面内操作请用快捷指令的「在网页上运行 JavaScript」配合 Safari 完成。
 @MainActor

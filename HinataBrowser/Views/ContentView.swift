@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 主界面：环境列表（对标 Octo 的控制台）
+/// 主界面：环境列表（对标 AdsPower 的控制台）
 struct ContentView: View {
     @StateObject private var store = ProfileStore()
     @StateObject private var sync = SyncService.shared

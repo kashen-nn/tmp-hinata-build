@@ -253,7 +253,7 @@ final class BrowserSession: ObservableObject {
 
         config.userContentController.add(FormMessageHandler(store: formStore), name: "hbForm")
 
-        // 指纹栈（AdsPower 式模块组合，2026-12-03 起取代 Octo 引擎）：
+        // 指纹栈（AdsPower 式模块组合，2026-12-03 起取代 AdsPower 引擎）：
         // 一次注入、文档开始、所有 frame；每条标签页共用同一份配置。
         // 定位坐标：环境里手动填的优先，其次出口 IP 定位结果。
         let geoLat: Double?
@@ -273,7 +273,12 @@ final class BrowserSession: ObservableObject {
                 screenHeight: profile.screenHeight, devicePixelRatio: profile.devicePixelRatio,
                 webrtcMode: profile.webrtcMode, webrtcIP: geo?.ip ?? "",
                 geoLatitude: geoLat, geoLongitude: geoLon,
-                doNotTrack: profile.doNotTrack, cameraURL: profile.cameraVideoURL ?? ""),
+                doNotTrack: profile.doNotTrack, cameraURL: profile.cameraVideoURL ?? "",
+                canvasID: profile.canvasNoiseID, audioID: profile.audioNoiseID,
+                rectsID: profile.rectsNoiseID, webglID: profile.webglNoiseID,
+                speechEnabled: profile.speechEnabled, screenAuto: profile.screenAuto,
+                webGLSpoof: profile.webGLSpoof, canvasNoise: profile.canvasNoise,
+                audioNoise: profile.audioNoise),
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false)
         config.userContentController.addUserScript(langScript)
@@ -437,7 +442,7 @@ final class BrowserSession: ObservableObject {
         if let tab = selectedTab { load(profile.startURL, in: tab) }
     }
 
-    /// 指纹检测页（对标 Octo 的内置检测）
+    /// 指纹检测页（对标 AdsPower 的内置检测）
     static let detectorURLs: [(String, String)] = [
         ("ip.sb 查出口 IP", "https://ip.sb"),
         ("BrowserScan 指纹检测", "https://www.browserscan.net/"),
